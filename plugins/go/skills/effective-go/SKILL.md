@@ -485,6 +485,7 @@ func (r *UserRepo) FindByID(ctx context.Context, id int64) (*User, error) {
 - `/go:go-testing` — 테스트 패턴, 테이블 드리븐 테스트
 - `/go:go-microservice` — MSA 구조, Clean Architecture
 - `/go:go-database` — pgx, sqlc, sqlx, ent, bun 패턴
+- `/go:go-error-handling` — 오류 정의, HTTP 경계의 순서 있는 오류 표, 실패 로그 이벤트, 표를 고정하는 테스트
 
 ## 참고 레퍼런스
 

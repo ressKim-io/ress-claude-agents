@@ -401,6 +401,8 @@ func mapErrorToHTTPStatus(err error) int {
 }
 ```
 
+공개 code·내부 reason·실패 로그까지 경계의 표 하나로 정하고 테스트로 고정하는 방법은 `/go:go-error-handling`.
+
 ---
 
 ## 코드 예제: 서비스 Boilerplate

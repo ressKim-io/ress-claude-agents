@@ -25,11 +25,11 @@ cp -r plugins/architecture/skills/<이름> <프로젝트>/.claude/skills/
 - [`java`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/java/README.md)
 - [`k8s`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/k8s/README.md)
 - [`cicd`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/cicd/README.md)
+- [`go`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/README.md)
 - [`infra`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/infra/README.md)
 - [`platform`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/platform/README.md)
 - [`service-mesh`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/service-mesh/README.md)
 - [`dx`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/dx/README.md)
-- [`go`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/README.md)
 - [`sre`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/sre/README.md)
 - [`rust`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/rust/README.md)
 
