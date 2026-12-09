@@ -244,7 +244,7 @@ spring-patterns 본문의 Java 코드는 scratch 소스에서 package·import �
 
 | 항목 | 이유 | 상태 |
 |---|---|---|
-| Spring Boot 애플리케이션 실행 (auto-configuration 과 advice 순서) | 소스만 대조했다 | ⚠️ unverified (소스 근거 ✅) |
+| Spring Boot 애플리케이션 실행 (auto-configuration 과 advice 순서) | §8.3 에서 Spring Boot 4.1.0 앱으로 실행했다 | ✅ 로컬 실측 (§8.3) |
 | Tomcat 에서의 committed 응답·클라이언트 이탈(499) | Tomcat 에서는 `Content-Length` 만 실행했다. 나머지는 MockMvc 다 | ⚠️ unverified |
 | Jetty·Undertow 의 `setHeader(name, null)` | Tomcat 만 실행했다 | ⚠️ unverified (Servlet 6.1 문서 근거 ✅) |
 | Gin `sonic`·`go_json` build tag 에서의 `MaxBytesError` | tag 로 빌드하지 않았다. skill 은 Gin 소스 주석을 근거로 적었다 | ⚠️ unverified |
@@ -286,3 +286,33 @@ spring-patterns 본문의 Java 코드는 scratch 소스에서 package·import �
 | `-ldflags="-s -w"` 만 준 binary 도 `debug.Stack()` 에 빌드한 machine 의 절대 경로(Go 설치 경로와 소스 checkout)를 남긴다. `-trimpath` 를 더하면 `runtime/debug/stack.go:26`·`example.com/shop/cmd/stackpath/main.go:11` 만 남는다 | `go help build` "remove all file system paths from the resulting executable". 실측: 같은 program 을 세 방식으로 빌드 | ✅ 로컬 실측 |
 
 고의 위반 4종이 모두 실패했다. skill 의 `newEngine` 에서 `SetTrustedProxies` 를 빼면 `nil`·CIDR·잘못된 CIDR 단언이, `RemoteIPHeaders` 를 빼면 `X-Real-IP` 단언이 실패한다. Cursor 판 `SetupRouter` 에서 같은 두 줄을 빼도 각각 실패한다. go-gin 이 적은 고의 위반 수는 §7.1 의 22종에 skill 쪽 2종을 더한 24종이다.
+
+### 8.3 Spring — advice 밖의 실패·저장소 장애
+
+대상은 `java/spring-error-handling` 의 "저장소 장애"·"advice 밖의 실패" 절과 `java/spring-security-review` 의 HARDENED 예시다. §7.2 의 하네스에 세 가지를 더했다. 첫째, Spring Security resource server(JWT)의 `springSecurityFilterChain` 과 경계 filter 를 붙인 MockMvc. 둘째, filter 예외를 보는 embedded Tomcat. 셋째, Spring Boot 4.1.0 앱이다. 버전은 Boot 4.1.0 이 관리하는 Spring Framework 7.0.8, Spring Security 7.1.0, Tomcat 11.0.22, Logback 1.5.34 그대로이고, 여기에 Nimbus JOSE+JWT 10.9 와 Jackson 3.1.5 를 썼다. skill 의 Java 코드는 scratch 소스에서 package·import 만 빼고 그대로 넣었다. 독립 리뷰가 다섯 가지를 지적했다. transaction 시작 실패를 바꾸는 범위, async 요청의 request_id, JWK set 장애, challenge, 인증 저장소 장애 문장의 범위다. 모두 코드로 재현한 뒤 고쳤다.
+
+| 사실 | 근거 | 상태 |
+|---|---|---|
+| resource server 의 기본 401 은 body 가 없고, `WWW-Authenticate` 의 `error_description` 에 decoder 의 문장을 싣는다 | 실측: `Bearer error="invalid_token", error_description="<decoder 문장>", error_uri=…` | ✅ 로컬 실측 |
+| `exceptionHandling` 에만 진입점을 걸면 token 없음·권한 부족만 그 handler 로 온다. 틀린 token 은 resource server 의 기본 진입점이 받는다 | 실측 | ✅ 로컬 실측 |
+| advice 가 다시 던진 `AccessDeniedException` 은 로그인 상태면 거부 handler(403), 익명이면 진입점(401)으로 간다 | 실측 | ✅ 로컬 실측 |
+| `ExceptionTranslationFilter` 를 거쳐 진입점에 온 `InternalAuthenticationServiceException` 은 원인이 `StorageUnavailableException` 이면 표가 503 을 준다 | 실측 | ✅ 로컬 실측 |
+| resource server 는 `AuthenticationServiceException` 을 진입점에 넘기지 않고 다시 던진다. decoder 가 던진 그 밖의 `RuntimeException` 도 chain 밖으로 나온다 | `AuthenticationEntryPointFailureHandler` 소스. 실측 | ✅ 로컬 실측 |
+| `NimbusJwtDecoder` 는 JWK set 을 받지 못하면 원인이 `com.nimbusds.jose.RemoteKeySourceException` 인 `JwtException` 을 던진다. 연결 거부·HTTP 500·깨진 JWK set 이 모두 그렇다. 틀린 token 은 `BadJwtException` 이다 | 실측: 세 경우의 stub 과 닫힌 port | ✅ 로컬 실측 |
+| decoder 를 감싸 JWK set 장애만 `TokenVerifierUnavailableException` 으로 바꾸면 503 `auth.verifier_unavailable` 이다. 감싸지 않으면 500 `unclassified` 다 | 실측: MockMvc·Spring Boot 앱 | ✅ 로컬 실측 |
+| 인증 정보가 없는 요청에는 error code 를 싣지 않는다. 실패한 token 에는 `error` 를 싣고, `error_description` 은 선택이다 | RFC 6750 §3.1 "If the request lacks any authentication information" … "the resource server SHOULD NOT include an error code or other error information." §3 "the resource server SHOULD include the "error" attribute" · "the resource server MAY include the "error_description" attribute" | ✅ verified |
+| `OncePerRequestFilter` 는 기본으로 ASYNC dispatch 를 건너뛴다. `Callable` 의 예외는 ASYNC dispatch 에서 advice 로 가므로, 건너뛰면 header 에는 ID 가 있어도 body·로그의 `request_id` 는 null 이다 | 실측: MockMvc `asyncDispatch`·Spring Boot 앱 | ✅ 로컬 실측 |
+| 경계 filter 가 없으면 filter 가 던진 예외의 응답이 다르다. Tomcat 단독은 예외 문장·stack·server 정보가 든 HTML 500 이다. Spring Boot 는 `/error` 의 JSON 을 보내고, Tomcat 이 예외 문장·stack 을 JUL 로 남긴다 | 실측 | ✅ 로컬 실측 |
+| `resetBuffer` 는 쓰다 만 body 만 지우고 header(CORS 등)는 남긴다. 안쪽이 `getWriter()` 를 불렀으면 `getOutputStream()` 은 `IllegalStateException` 이다 | 실측: embedded Tomcat | ✅ 로컬 실측 |
+| firewall 의 거절은 `sendError(400)` 이다. CORS 거절은 body `Invalid CORS request` 의 403 이다. 둘 다 경계 filter 가 예외로 받지 않아 실패 로그가 없다 | 실측 | ✅ 로컬 실측 |
+| `@Transactional` 시작의 연결 실패는 `CannotCreateTransactionException` 이다. 저장 계층의 catch 와 `DataAccessException` 행이 받지 못한다 | 실측 | ✅ 로컬 실측 |
+| 같은 예외가 NESTED 미지원(`NestedTransactionNotSupportedException`)과 격리 수준 설정 실패도 담는다 | 실측: `nestedTransactionAllowed=false` 의 NESTED, `setTransactionIsolation` 실패 | ✅ 로컬 실측 |
+| JDBC 는 SQLState class `08` 을 연결 예외로 둔다(`SQLTransientConnectionException`·`SQLNonTransientConnectionException`). HikariCP 7.0.2 의 pool 시간 초과는 `SQLTransientConnectionException` 이다 | JDK 25 javadoc "SQLState class value '08'" · HikariCP `HikariPool.createTimeoutException` bytecode | ✅ verified (소스) |
+| 원인 사슬에 연결 실패가 있을 때만 바꾸면 시간 초과·SQLState `08001` 은 503 이다. 연결 밖의 SQLState(`28P01`)·격리 수준 거부·NESTED 는 500 으로 남는다. commit·rollback 은 delegate 로 간다 | 실측 | ✅ 로컬 실측 |
+| `PlatformTransactionManager` bean 을 두면 Spring Boot 는 자기 것을 만들지 않는다. `TransactionManagerCustomizers` 를 부르지 않으면 `spring.transaction.default-timeout` 이 빠진다 | 실측: Spring Boot 앱, customizer 를 부르면 7, 빼면 -1 | ✅ 로컬 실측 |
+| `spring.mvc.problemdetails.enabled=true` 인 Spring Boot 앱에서도 `@Order(HIGHEST_PRECEDENCE)` advice 가 405 를 받는다 | 실측 | ✅ 로컬 실측 |
+| Spring Boot 의 HTTP observation filter 는 `HIGHEST_PRECEDENCE + 1`, Spring Security 는 -100(`spring.security.filter.order`)이다. 경계 filter 를 `+2` 에 두면 둘 사이다 | Spring Boot 4.1.0 소스 | ✅ verified (소스) |
+
+고친 동작 셋은 고치기 전 형태와 함께 실행해 차이를 확인했다. ASYNC dispatch 를 건너뛰는 filter 는 body·로그의 `request_id` 가 null 이다. decoder 를 감싸지 않은 설정은 JWK set 장애가 500 `unclassified` 다. 진입점 없이 resource server 기본값을 쓰면 401 body 가 없고 decoder 문장이 header 에 실린다. `spring-security-review` 의 HARDENED 예시는 로그 줄만 이벤트 key 형태로 바꿨고 실행하지 않았다. 같은 `addKeyValue` 형태는 §7.2 에서 실행했다.
+
+검증하지 못한 것: `JpaTransactionManager` 감싸기, `httpBasic` 진입점과 그 challenge, filter 에서 난 Tomcat `ClientAbortException`, Jetty·Undertow 의 `getWriter()` 뒤 처리(모두 ⚠️ unverified). §7.4 의 Tomcat committed 응답·499 도 그대로다.

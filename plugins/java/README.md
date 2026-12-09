@@ -48,7 +48,7 @@ cp -r plugins/java/skills/<이름> <프로젝트>/.claude/skills/
 | `/java:spring-ai` | Spring AI 통합 — ChatClient, Advisors API, Structured Output, Function·Tool Calling, MCP, RAG, 비용 최적화 |
 | `/java:spring-cache` | Spring Cache 와 Redis — @Cacheable·@CacheEvict 등 캐시 어노테이션, 캐싱 전략, RedisTemplate 직접 사용 |
 | `/java:spring-data` | Spring Data JPA 와 QueryDSL — Repository, 동적 쿼리, JPA+QueryDSL 조합, 흔한 실수 |
-| `/java:spring-error-handling` | Spring MVC 앱의 예외를 순서 있는 표 하나로 분류해 RFC 9457 응답과 실패 로그 한 줄로 바꾸는 @RestControllerAdvice — 도메인 예외, 원인 사슬, 프레임워크 … |
+| `/java:spring-error-handling` | Spring MVC 앱의 예외를 순서 있는 표 하나로 분류해 RFC 9457 응답과 실패 로그 한 줄로 바꾼다 — 도메인 예외, 원인 사슬, 프레임워크 예외, 저장소 장애, Security … |
 | `/java:spring-jooq` | Spring Boot + jOOQ — 타입 세이프 SQL 빌더, 코드 생성(Flyway·Testcontainers), MULTISET, Window Function·CTE, Keyset … |
 | `/java:spring-oauth2` | Spring JWT 와 OAuth2 — JWT 발급·검증, JWT Filter, Auth Controller, Resource Server 설정, Token TTL |
 | `/java:spring-patterns` | Spring Boot 핵심 설계 규칙 — 계층 구조, @Transactional 규칙, DTO vs Entity 분리, 의존성 주입, API 설계 |
