@@ -139,12 +139,16 @@ public ResponseEntity<String> handle(Exception e) {
     return ResponseEntity.status(500).body(e.toString());  // 내부 정보 노출
 }
 
-// ✅ HARDENED: generic 응답 + 내부 로깅
+// ✅ HARDENED: 고정 응답 + 예외 타입만 로그, Security 예외는 다시 던진다
 @ExceptionHandler(Exception.class)
-public ResponseEntity<ErrorResponse> handle(Exception e) {
-    log.error("Unhandled exception", e);
+public ResponseEntity<ErrorResponse> handle(Exception e) throws Exception {
+    if (e instanceof AccessDeniedException || e instanceof AuthenticationException) {
+        throw e;  // 여기서 잡으면 403·401 이 500 이 된다
+    }
+    log.error("Unhandled exception: type={}", e.getClass().getName());  // 문장·stack 에는 SQL·요청 값이 섞인다
     return ResponseEntity.status(500).body(new ErrorResponse("Internal server error"));
 }
+// status·code 표, 원인 사슬, 실패 로그, advice 밖의 401·403 은 spring-error-handling
 ```
 
 ### Crypto & Password
@@ -180,6 +184,7 @@ snyk code test
 
 - [`spring-security`](../spring-security/SKILL.md) — SecurityFilterChain / Method Security / CORS
 - [`spring-oauth2`](../spring-oauth2/SKILL.md) — OAuth2 / JWT 검증
+- [`spring-error-handling`](../spring-error-handling/SKILL.md) — 예외 응답·실패 로그, Security 401·403 진입점
 - `/security:secure-coding` — 언어 공통 입력 검증 / 인코딩
 - `/security:owasp-top10` — A01~A10 매핑
 - `/cicd:supply-chain-security` — 의존성 취약점 / SBOM
