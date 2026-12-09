@@ -112,12 +112,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleNotFound(ResourceNotFoundException ex) {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND); // detail 에 ex.getMessage() 를 넣지 않는다
+        problem.setType(URI.create("about:blank"));                  // Spring 7 은 기본값이 null 이라 두지 않으면 type 이 빠진다
         problem.setProperty("code", "not_found");                    // Jackson 이 최상위 멤버로 펼친다
         problem.setProperty("request_id", MDC.get("request_id"));    // 요청 filter 가 MDC 에 넣은 값
         return problem;
     }
 }
 ```
+
+`ResponseEntityExceptionHandler` 가 받는 Spring MVC 예외(405 등)는 위 handler 를 거치지 않는다. body 에 `code`·`request_id` 가 없고, `detail` 에 Spring 이 만든 문장(`Method 'DELETE' is not supported.`)이 들어간다(Spring 7.0.8 실측). 모든 예외를 한 표로 분류하는 advice 는 `/java:spring-patterns` 의 예외 처리 전략에 있다.
 
 ### Go 구현
 
@@ -305,6 +308,21 @@ X-RateLimit-Remaining: 95
 ### 보안
 - [ ] Rate Limiting
 - [ ] 입력 검증
+
+---
+
+## Verification Criteria
+
+이 skill 을 적용한 결과가 다음 조건을 만족해야 한다:
+
+1. **[기능 검증]** — 클라이언트가 받는 4xx·5xx 응답 body 는 모두 `application/problem+json` 이고 `type`·`title`·`status`·`code`·`request_id` 를 담는다. 같은 `code` 는 늘 같은 `type`·status 다. 목록 API 는 기본 limit 20, 최대 100 이다
+2. **[안전성]** — `detail` 과 body 어디에도 예외 메시지·stack·SQL·내부 주소가 없고, 5xx 는 status 의 일반 code 만 쓴다
+3. **[일관성]** — URL 은 복수형 명사·케밥케이스·`/v1/` 이다. code 체계와 분류 표는 [error-catalog](../error-catalog/SKILL.md), 구현은 `/go:go-error-handling`·`/java:spring-patterns` 와 맞는다
+
+## 참조 스킬
+
+- [error-catalog](../error-catalog/SKILL.md) — code·reason 체계, 경계의 순서 있는 분류 표 · [contract-first](../contract-first/SKILL.md) — OpenAPI 계약을 먼저 · [consumer-driven-contracts](../consumer-driven-contracts/SKILL.md) — 소비자 계약 테스트 · [grpc](../grpc/SKILL.md) — gRPC status 와 오류 모델 · [msa-api-gateway-patterns](../msa-api-gateway-patterns/SKILL.md) — 게이트웨이의 버저닝·인가
+- `/go:go-error-handling` — Go 경계 표와 problem body · `/go:go-gin` — Gin 오류 middleware · `/java:spring-patterns` — Spring 경계 표와 problem body · `/observability:logging-application-convention` — request_id 를 담는 실패 로그
 
 ---
 
