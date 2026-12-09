@@ -13,6 +13,7 @@ handler 는 성공 응답만 쓰고, 실패는 `c.Error(err)` 로 넘긴 뒤 ret
 Gin 서버 구성
     │
     ├─ engine ─────> gin.New() + HandleMethodNotAllowed (gin.Default() 의 Logger·Recovery 는 text 를 쓴다)
+    ├─ client IP ──> SetTrustedProxies(앞단 proxy CIDR, 없으면 nil) + RemoteIPHeaders 는 앞단이 쓰는 header 하나
     ├─ middleware ─> request ID → problemErrors → recovery → 그룹별 인증 (바깥부터)
     ├─ handler ────> 성공은 c.JSON, 실패는 _ = c.Error(err) 후 return
     ├─ 바인딩 ─────> ShouldBindJSON + binding tag → sentinel (Bind* 는 400 상태 줄을 먼저 쓴다)
@@ -24,8 +25,12 @@ Gin 서버 구성
 
 ```go
 // Routes 는 gin.New() 로 시작한다. gin.Default() 의 Logger·Recovery 는 text 를 stdout·stderr 에 쓴다.
-func (a *API) Routes() http.Handler {
-	r := gin.New()
+// trustedProxies 는 앞단 proxy(load balancer 등)의 IP·CIDR 이다. 앞단이 없으면 nil 이다.
+func (a *API) Routes(trustedProxies []string) (http.Handler, error) {
+	r, err := newEngine(trustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	r.HandleMethodNotAllowed = true // 끄면 메서드만 틀린 요청도 404 가 된다
 	// problemErrors 가 recovery 바깥에 있어야 panic 을 바꾼 오류를 c.Next() 뒤에 본다.
 	r.Use(withRequestID, a.problemErrors, gin.CustomRecoveryWithWriter(nil, a.recovered))
@@ -35,7 +40,18 @@ func (a *API) Routes() http.Handler {
 	v1 := r.Group("/api/v1", a.requireUser)
 	v1.POST("/orders", a.createOrder)
 	v1.GET("/orders/:id", a.getOrder)
-	return limitBody(r, maxBodyBytes)
+	return limitBody(r, maxBodyBytes), nil
+}
+
+// newEngine 은 c.ClientIP() 가 믿을 주소를 정한다. 기본값은 모든 주소를 proxy 로 믿어
+// 클라이언트가 보낸 X-Forwarded-For·X-Real-IP 를 그대로 쓴다.
+func newEngine(trustedProxies []string) (*gin.Engine, error) {
+	r := gin.New()
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		return nil, fmt.Errorf("httpapi: trusted proxies: %w", err)
+	}
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"} // 앞단이 연결 주소를 덧붙이는 header 하나만 본다
+	return r, nil
 }
 
 // limitBody 는 Gin 앞에서 body 크기를 제한한다. http.MaxBytesReader 는 받은 writer 가 서버의 원래
@@ -53,7 +69,10 @@ func limitBody(next http.Handler, n int64) http.Handler {
 - `HandleMethodNotAllowed` 기본값은 false 다. 켜면 Gin 이 `Allow` header 를 채운다.
 - `gin.CustomRecoveryWithWriter(nil, …)` 는 writer 가 nil 이라 Gin 자체 기록을 쓰지 않는다. 끊긴 연결에서 난 panic(`EPIPE`·`ECONNRESET`)과 `http.ErrAbortHandler`(handler 를 중단하라는 net/http 의 값. `httputil.ReverseProxy` 는 응답 도중 upstream 이 끊기면 이것을 던진다)는 handle 함수를 부르지 않고 `c.Error` 로 넘기며 panic 을 멈춘다. 그대로 두면 net/http 가 연결을 끊지 못해 잘린 body 가 완결된 200 으로 끝나므로, problemErrors 가 로그를 남긴 뒤 `ErrAbortHandler` 를 다시 던진다(실측). 클라이언트 이탈(499)이 아니면 행이 없어 `unclassified` 로 기록된다.
 - body 한도를 `c.Writer` 로 걸어도 413 은 같지만 연결을 닫으라는 표시가 빠진다. 남은 body 가 256 KiB(net/http 의 `maxPostHandlerReadBytes`)보다 적으면 서버가 그것을 읽어 버리고 연결을 다시 쓴다(실측).
-- main 은 `gin.SetMode(gin.ReleaseMode)`(또는 `GIN_MODE=release`)를 부른다. debug 모드는 경고와 라우트 목록을 stdout 에 쓴다. `http.Server` 의 timeout·`ErrorLog` 연결은 `/go:go-error-handling` 과 같다.
+- `c.ClientIP()`(rate limit·감사 로그의 클라이언트 주소)는 기본값이면 클라이언트가 보낸 `X-Forwarded-For` 의 맨 왼쪽 값, 없으면 `X-Real-IP` 를 돌려준다. `nil` 이면 연결 주소만 쓴다. 앞단 CIDR 을 주면 그 주소에서 온 요청만 header 를 오른쪽부터 읽어 처음 나오는 믿지 않는 주소를 쓴다(모두 실측).
+- CIDR 은 앞단이 `X-Forwarded-For` 에 연결 주소를 덧붙일 때만 위조를 막는다. 그대로 넘기는 앞단 뒤에서는 클라이언트가 보낸 값이 나온다(실측). 앞단이 덮어쓰지 않는 `X-Real-IP` 도 클라이언트가 정하므로, `newEngine` 은 앞단이 쓰는 header 하나만 남긴다. 앞단이 `X-Real-IP` 를 덮어쓰면 그것으로 바꾼다.
+- `TrustedPlatform`(`gin.PlatformCloudflare` 등)은 연결 주소와 상관없이 그 header 를 믿으므로(실측) 그 platform 을 거쳐야만 서버에 닿을 때만 둔다. 모든 proxy 를 믿는 기본값의 경고는 `engine.Run*` 을 debug 모드로 부를 때만 나온다. `http.Server` 로 띄우면 없다(소스).
+- main 은 `gin.SetMode(gin.ReleaseMode)`(또는 `GIN_MODE=release`)를 부르고, `Routes` 가 오류(잘못된 proxy 주소)를 돌려주면 시작하지 않는다. debug 모드는 경고와 라우트 목록을 stdout 에 쓴다. `http.Server` 의 timeout·`ErrorLog` 연결은 `/go:go-error-handling` 과 같다.
 
 ## 오류 → problem 응답
 
@@ -162,6 +181,7 @@ func (lg *Logger) HandlerPanicked(ctx context.Context, requestID, route string, 
 
 - panic 하나는 로그 두 줄이다. stack 이 있는 `http.handler.panicked`(`exception_type` 은 `runtime.boundsError`·`string` 같은 panic 값의 타입)와 `http.request.failed`(reason `httpapi.panic`, class `fault`)다.
 - `c.Abort()` 를 빼면 panic 난 middleware 뒤의 handler 가 그대로 돈다(실측). Gin 의 `Next` 는 index 를 따라 남은 handler 를 이어 부른다.
+- stack 의 파일 경로는 빌드한 machine 의 절대 경로다(`-ldflags="-s -w"` 로도 남는다). 배포 binary 를 `go build -trimpath` 로 만들면 module 경로(`example.com/shop/...`)와 표준 library 경로(`runtime/debug/stack.go`)만 남는다(실측).
 
 ## request ID 와 인증 middleware
 
@@ -283,9 +303,10 @@ func (a *API) getOrder(c *gin.Context) {
 | `TestBodyLimitClosesConnection` | `httptest.NewServer` 에 한도보다 100 KiB 큰 body 를 보내 413 과 `Connection: close` 를 받는다. `c.Writer` 로 건 한도는 100 KiB 초과면 연결을 다시 쓰고 300 KiB 초과면 닫는다 |
 | `TestAbortHandlerReachesNetHTTP` | `http.ErrAbortHandler` panic 은 응답 전이든 도중이든 연결이 끊겨 클라이언트가 읽기 오류를 받는다. 로그는 한 줄 |
 | `TestInformationalCountsAsWritten` | 1xx 를 보낸 뒤의 오류는 body 없는 200 이 된다 (위 1xx 설명의 근거) |
+| `TestClientIPTrustsOnlyConfiguredProxies` | Gin 기본값은 보낸 `X-Forwarded-For`·`X-Real-IP` 를 믿는다. `newEngine(nil)` 은 연결 주소, CIDR 은 proxy 가 덧붙인 주소를 쓰고 `X-Real-IP` 는 읽지 않는다. 덧붙이지 않는 proxy 뒤에서는 보낸 값이 나온다(한계). `TrustedPlatform` 은 header 를 믿고, 잘못된 CIDR 은 `Routes` 오류다 |
 
 - 표 계약·완전성 테스트(`TestCatalogMatchesContract`·`TestCatalogCoversSentinels` 등)는 `/go:go-error-handling` 의 것을 그대로 돌린다. 행 없는 sentinel 을 더하면 실패한다.
-- 고의 위반 22종(recovery 를 problemErrors 바깥에 두기, `gin.Recovery()`, `c.Abort` 빼기, `BindJSON`, `Written` 검사 빼기, NoRoute 빼기, `c.Writer` 로만 body 제한, panic 문장 로그, 검증기 장애를 401 로 바꾸기, `ErrAbortHandler` 를 다시 던지지 않기, route 에 method 빼기 등) 가운데 21종이 테스트에서 실패했다. 남은 1종(바깥 limitBody 를 둔 채 안쪽에 `c.Writer` 한도를 더함)은 동작이 같은 변이다.
+- 고의 위반 24종(recovery 를 problemErrors 바깥에 두기, `gin.Recovery()`, `c.Abort` 빼기, `BindJSON`, `Written` 검사 빼기, NoRoute 빼기, `c.Writer` 로만 body 제한, panic 문장 로그, 검증기 장애를 401 로 바꾸기, `ErrAbortHandler` 를 다시 던지지 않기, route 에 method 빼기, `SetTrustedProxies`·`RemoteIPHeaders` 빼기 등) 가운데 23종이 테스트에서 실패했다. 남은 1종(바깥 limitBody 를 둔 채 안쪽에 `c.Writer` 한도를 더함)은 동작이 같은 변이다.
 
 ## Anti-Patterns
 
@@ -294,6 +315,7 @@ func (a *API) getOrder(c *gin.Context) {
 | `c.JSON(400, gin.H{"error": err.Error()})` | 바인딩·driver 문구(필드 경로·SQL)가 그대로 나간다 | `_ = c.Error(err)` 후 return, 응답은 표가 만든다 |
 | `c.BindJSON`·`c.Bind` | 실패하면 400 상태 줄을 먼저 써서 problem body 를 못 쓴다(실측: body 없는 400, reason `unclassified`) | `ShouldBindJSON` + `bindJSON` |
 | `gin.Default()` | Logger·Recovery 가 text 를 stdout·stderr 에 쓰고 panic 은 body 없는 500 이 된다 | `gin.New()` + 위 middleware |
+| `SetTrustedProxies`·`RemoteIPHeaders` 없이 `c.ClientIP()` | 클라이언트가 보낸 `X-Forwarded-For`·`X-Real-IP` 가 주소가 되어 rate limit·감사 로그를 속인다(실측) | 앞단 proxy CIDR 만(없으면 `nil`), header 는 앞단이 쓰는 하나만 |
 | handler 마다 `c.JSON(404, …)` | 매핑이 흩어지고 5xx 문구가 서로 달라진다 | 경계의 표 하나 |
 | `c.Abort()` 만 하고 응답 없음 | 빈 200 이 나간다(실측) | `c.Error(err)` 후 `c.Abort()` |
 | goroutine 에 `c` 를 그대로 넘김 | 요청이 끝나면 다른 요청이 같은 `*gin.Context` 를 쓴다 | `c.Copy()` 또는 꺼낸 값 |
@@ -315,6 +337,7 @@ func (a *API) getOrder(c *gin.Context) {
 
 ## Sources / Verified
 
-- [Gin v1.12.0](https://github.com/gin-gonic/gin/tree/v1.12.0) — `context.go`(`Error`·`MustBindWith`·`Copy`·`ContextWithFallback`), `gin.go`(`Use`·`serveError`·405 `Allow`), `recovery.go`, `response_writer.go` — 검증일 2026-12-09 · ✅ 로컬 실측 (module cache 소스, scratch 모듈 테스트와 고의 위반) · Claude
+- [Gin v1.12.0](https://github.com/gin-gonic/gin/tree/v1.12.0) — `context.go`(`Error`·`MustBindWith`·`Copy`·`ContextWithFallback`·`ClientIP`), `gin.go`(`Use`·`serveError`·405 `Allow`·`SetTrustedProxies`·`defaultTrustedCIDRs`·`RemoteIPHeaders`·`Run*` 의 경고), `recovery.go`, `response_writer.go` — 검증일 2026-12-09 · ✅ 로컬 실측 (module cache 소스, scratch 모듈 테스트와 고의 위반) · Claude
 - [net/http `MaxBytesReader`](https://pkg.go.dev/net/http#MaxBytesReader) — "If possible, it tells the ResponseWriter to close the connection after the limit has been reached." · go1.27.4 `net/http/server.go` `maxPostHandlerReadBytes = 256 << 10` — 검증일 2026-12-09 · ✅ 로컬 실측
+- [`go help build`](https://pkg.go.dev/cmd/go#hdr-Compile_packages_and_dependencies) `-trimpath` — "remove all file system paths from the resulting executable." 실측: `-ldflags="-s -w"` 만 준 binary 의 stack 에는 절대 경로가 남는다 — 검증일 2026-12-09 · ✅ 로컬 실측
 - [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) §11.1 "It uses a case-insensitive token to identify the authentication scheme" · §11.4 `credentials = auth-scheme [ 1*SP ( token68 / #auth-param ) ]` · §11.6.1 — 401 의 `WWW-Authenticate` — 검증일 2026-12-09 · ✅ verified
