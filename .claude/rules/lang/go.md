@@ -16,10 +16,11 @@ Go Proverbs + Effective Go + Modern Go (1.21+) 핵심 규칙.
 ## 에러 처리
 
 - MUST 에러는 항상 처리 — `_ = err` 절대 금지
-- MUST 에러 래핑: `fmt.Errorf("operation failed: %w", err)`
+- MUST 에러 래핑: 하는 일만 짧게 — `fmt.Errorf("fetch user %d: %w", id, err)`. `failed to`·`operation failed` 는 단계마다 쌓이기만 한다
 - MUST 에러 비교: `errors.Is()` / `errors.As()` 사용 (직접 `==` 비교 금지)
 - NEVER 라이브러리 코드에서 `panic` 사용
-- PREFER Sentinel error 선언: `var ErrNotFound = errors.New("not found")`
+- PREFER 호출자가 분기할 실패는 Sentinel error: `var ErrNotFound = errors.New("user: not found")` — 문구는 `패키지: 내용`, 소문자, 마침표 없음
+- NEVER HTTP 응답 body·로그에 `err.Error()` 를 그대로 넣기 — driver·library 문구에 SQL·자격 증명·요청 값이 섞인다. 오류→status 변환은 경계 한 곳의 표에서
 
 ```go
 // Bad
@@ -60,12 +61,16 @@ func NewServer(addr string, opts ...Option) *Server { ... }
 ## Modern Go (1.21+)
 
 - MUST 구조화 로깅은 `log/slog` 사용 — `fmt.Println`, `log.Printf` 금지
+- NEVER 로그에 비밀·개인정보(email·전화번호·token·password) — 식별자(`user_id`)만 남긴다
 - PREFER Generics는 같은 로직을 타입만 다르게 쓸 때만 — interface로 충분하면 generic 사용하지 않음
 - PREFER 10-20줄 수준의 유틸 함수는 외부 패키지 추가보다 복사(copy) 선호
 
 ```go
-// Good
+// Bad: 개인정보(email)를 남긴다
 slog.Info("user created", "id", user.ID, "email", user.Email)
+
+// Good: 고정 문구 + 식별자만. ctx 를 넘겨 trace 문맥이 붙게 한다
+slog.InfoContext(ctx, "user created", "user_id", user.ID)
 ```
 
 ## 메서드 구조 (Composed Method)
@@ -167,4 +172,4 @@ viper.Unmarshal(&cfg)
 
 ## 참조
 
-상세 가이드: `/go:effective-go` 스킬 참조
+상세 가이드: `/go:effective-go` 스킬 참조 · 오류 정의·HTTP 경계의 오류 표·실패 로그: `/go:go-error-handling` · 로그 이벤트 규칙: `/observability:logging-application-convention`
