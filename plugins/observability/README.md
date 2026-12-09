@@ -20,9 +20,10 @@ cp -r plugins/observability/skills/<이름> <프로젝트>/.claude/skills/
 
 본문에서 참조하는 순서다. 없어도 동작하지만 해당 참조는 열리지 않는다.
 
+- [`architecture`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/architecture/README.md)
+- [`go`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/README.md)
 - [`sre`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/sre/README.md)
 - [`dx`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/dx/README.md)
-- [`architecture`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/architecture/README.md)
 
 ## 설치본에 포함되지 않는 것
 
@@ -42,7 +43,7 @@ cp -r plugins/observability/skills/<이름> <프로젝트>/.claude/skills/
 | `/observability:ebpf-observability` | eBPF 기반 zero-code 분산 추적 — Grafana Beyla, Odigos, 기존 agent 계측과의 비교, eBPF 기초 개념 |
 | `/observability:ebpf-observability-advanced` | eBPF 관측 심화 — Cilium Hubble 네트워크 흐름 가시성, DeepFlow, 커널 버전 등 프로덕션 요구사항, OTel 연동 |
 | `/observability:kube-prometheus-stack` | kube-prometheus-stack Helm chart — ArgoCD Application 설치, values 커스터마이징, Phase별 환경 overlay, EKS·GKE 차이, 트러블슈팅 |
-| `/observability:logging-application-convention` | 애플리케이션 로깅 컨벤션 — Java·Go·Python 공통 로그 양식, 레벨 규칙, 금지 패턴, OTel TraceID 연동, 모듈별 필수 로그 포인트 |
+| `/observability:logging-application-convention` | 애플리케이션 로그 이벤트 카탈로그 — 고정 이벤트 이름·문구·key, 필수 필드를 인자로 받는 기록 함수, level 규칙, 남기지 않을 데이터, 직접 로그 호출 차단, Loki 조회 |
 | `/observability:logging-compliance` | 규제 대응 로그 저장 — 결제 로그(PCI-DSS, 전자금융거래법), 개인정보 접속기록(개인정보보호법), 보존·분리 아키텍처, 감사 대응 |
 | `/observability:logging-elk` | ELK 로그 분석 — Elasticsearch Query DSL, 역할별 쿼리, Kibana 대시보드·알림, 인덱스 수명 관리, 보안 설정 |
 | `/observability:logging-loki` | Loki 로그 분석 — LogQL 문법과 역할별 쿼리, Native OTLP vs LokiExporter, Grafana 대시보드·Alerting |
