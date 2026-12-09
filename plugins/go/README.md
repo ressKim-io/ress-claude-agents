@@ -22,9 +22,9 @@ cp -r plugins/go/skills/<이름> <프로젝트>/.claude/skills/
 
 - [`architecture`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/architecture/README.md)
 - [`security`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/security/README.md)
+- [`observability`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/observability/README.md)
 - [`cicd`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/cicd/README.md)
 - [`dx`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/dx/README.md)
-- [`observability`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/observability/README.md)
 
 ## 설치본에 포함되지 않는 것
 
@@ -34,7 +34,7 @@ cp -r plugins/go/skills/<이름> <프로젝트>/.claude/skills/
 
 **권한 규칙** (`permissions.deny`) 도 실리지 않는다. agent 의 Permission Boundary 는 설치본에서 강제되지 않는 안내문이다.
 
-## Skills (11)
+## Skills (12)
 
 | 이름 | 설명 |
 |---|---|
@@ -42,6 +42,7 @@ cp -r plugins/go/skills/<이름> <프로젝트>/.claude/skills/
 | `/go:effective-go` | Go 관용 패턴 결정 기준 — 인터페이스 설계, 에러 처리(wrapping), Functional Options, 동시성 기본기, Modern Go 문법 |
 | `/go:go-ai` | Go 백엔드 AI 통합 — Genkit·LangChainGo·Eino 비교, Tool Calling, RAG(PgVector), mcp-go 로 MCP 서버 구현 |
 | `/go:go-database` | Go DB 접근 — pgx, sqlc, sqlx 선택, Connection Pool 설정, pgx 에러 처리, 테스트, Graceful Shutdown |
+| `/go:go-error-handling` | Go 오류 처리 — sentinel·타입 오류 정의, 저장 계층 변환과 %w, HTTP 경계의 순서 있는 오류 표와 errors.Is 분류, RFC 9457 응답, slog 이벤트 패키지, 표 … |
 | `/go:go-gin` | Gin 웹 프레임워크 — Handler 구조, Router 설정, Middleware, Request Binding, Response 패턴 |
 | `/go:go-microservice` | Go MSA 서비스 구조 — Standard Layout, 레이어드·헥사고날 아키텍처, 미들웨어 체인, DI, Viper 설정, Health Check |
 | `/go:go-performance` | Go 고성능 패턴 — sync.Pool 오브젝트 풀링, zero-allocation 기법, GC 튜닝(GOGC/GOMEMLIMIT), DB·HTTP 커넥션 관리, Graceful Shutdown, … |
