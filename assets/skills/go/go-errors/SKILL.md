@@ -115,7 +115,7 @@ func ValidateUser(u *User) error {
 
 ## HTTP 경계
 
-- 오류 → status 는 경계 한 곳의 순서 있는 표에서 정한다. 처음 맞는 행(`errors.Is`)이 status·공개 code·내부 reason 을 함께 정하고, 표에 없는 오류는 500 `unclassified` 다.
+- 오류 → status 는 경계 한 곳의 순서 있는 표에서 정한다. 처음 맞는 행(`errors.Is`)이 status·공개 code·내부 reason 을 함께 정하고, 표에 없는 오류는 500 `internal_server_error`(reason `unclassified`)다.
 - 응답은 RFC 9457 `application/problem+json` 이다. 응답·로그에 `err.Error()` 를 넣지 않고, 로그에는 오류 타입 이름만 남긴다. 전체 코드·테스트: [go-error-handling](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/skills/go-error-handling/SKILL.md)
 
 ## Anti-patterns
