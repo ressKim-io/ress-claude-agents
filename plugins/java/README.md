@@ -51,7 +51,7 @@ cp -r plugins/java/skills/<이름> <프로젝트>/.claude/skills/
 | `/java:spring-error-handling` | Spring MVC 앱의 예외를 순서 있는 표 하나로 분류해 RFC 9457 응답과 실패 로그 한 줄로 바꾸는 @RestControllerAdvice — 도메인 예외, 원인 사슬, 프레임워크 … |
 | `/java:spring-jooq` | Spring Boot + jOOQ — 타입 세이프 SQL 빌더, 코드 생성(Flyway·Testcontainers), MULTISET, Window Function·CTE, Keyset … |
 | `/java:spring-oauth2` | Spring JWT 와 OAuth2 — JWT 발급·검증, JWT Filter, Auth Controller, Resource Server 설정, Token TTL |
-| `/java:spring-patterns` | Spring Boot 핵심 설계 규칙 — 계층 구조, @Transactional 규칙, DTO vs Entity 분리, 예외 처리, 의존성 주입, API 설계 |
+| `/java:spring-patterns` | Spring Boot 핵심 설계 규칙 — 계층 구조, @Transactional 규칙, DTO vs Entity 분리, 의존성 주입, API 설계 |
 | `/java:spring-security` | Spring Security 기본 설정 — SecurityFilterChain, Method Security(@PreAuthorize), CORS, 설정 우선순위, Authorization … |
 | `/java:spring-security-review` | Spring/Java 보안 리뷰 — SQL Injection, Spring Security 오설정, Mass Assignment, 역직렬화 공격, IDOR, 로깅 정보 노출, 암호·비밀번호 처리, … |
 | `/java:spring-testcontainers` | Spring 통합 테스트 — Testcontainers 공유 컨테이너, PostgreSQL·MongoDB, @DataJpaTest, REST Assured, @Sql 데이터, 컨테이너 재사용 |
