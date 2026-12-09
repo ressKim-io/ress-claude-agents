@@ -75,7 +75,7 @@ public class OrderService {
 
     public Order findById(Long id) {
         return orderRepository.findById(id)
-            .orElseThrow(() -> new NotFoundException("Order", id));
+            .orElseThrow(() -> new OrderNotFoundException(id));
     }
 
     @Transactional  // 쓰기: readOnly 오버라이드
@@ -151,80 +151,148 @@ public ResponseEntity<OrderResponse> getOrder(@PathVariable Long id) {
 
 ## 예외 처리 전략
 
-### 도메인 예외 계층
+도메인 예외는 HTTP 를 모른다. `@RestControllerAdvice` 하나가 순서 있는 표로 status·공개 code·내부 reason 을 함께 정하고, RFC 9457 `ProblemDetail` 응답 하나와 실패 로그 한 줄을 만든다. 표 규칙(행 순서, 5xx 일반 code, class)은 `/architecture:error-catalog`, body 멤버는 `/architecture:api-design` 을 따른다. 아래 코드는 Spring Framework 7.0.8 MockMvc 로 실행해 확인했다.
+
+### 도메인 예외 — 고정 문구, 값은 필드
 
 ```java
-// 기본 비즈니스 예외
-public abstract class BusinessException extends RuntimeException {
-    private final ErrorCode errorCode;
-    protected BusinessException(ErrorCode errorCode) {
-        super(errorCode.getMessage());
-        this.errorCode = errorCode;
+// 도메인 예외는 HTTP 를 모른다. 문구는 고정하고, 값은 문구가 아니라 필드에 둔다.
+public class OrderNotFoundException extends RuntimeException {
+    private final long orderId;
+
+    public OrderNotFoundException(long orderId) {
+        super("order not found");
+        this.orderId = orderId;
     }
-    public ErrorCode getErrorCode() { return errorCode; }
-}
 
-// 구체 예외 — HTTP 상태 코드와 1:1 매핑
-public class NotFoundException extends BusinessException {    // 404
-    public NotFoundException(String resource, Object id) {
-        super(ErrorCode.NOT_FOUND);
-    }
-}
-public class ConflictException extends BusinessException {    // 409
-    public ConflictException(String message) { super(ErrorCode.CONFLICT); }
-}
-public class ForbiddenException extends BusinessException {   // 403
-    public ForbiddenException() { super(ErrorCode.FORBIDDEN); }
-}
-```
-
-### 에러 응답 표준화
-
-```java
-public record ErrorResponse(String code, String message, LocalDateTime timestamp) {
-    public static ErrorResponse of(ErrorCode errorCode) {
-        return new ErrorResponse(errorCode.getCode(), errorCode.getMessage(), LocalDateTime.now());
+    public long orderId() {
+        return orderId;
     }
 }
 ```
 
-### @RestControllerAdvice 글로벌 핸들러
+- 예외에 HTTP status 를 두지 않는다(`NotFoundException(404)`·`@ResponseStatus`·`ResponseStatusException` 대신 도메인 이름). status 는 경계의 표가 정한다.
+- 문구에 id·입력 값을 넣지 않는다. 응답·로그에는 문구가 나가지 않고, 값이 필요하면 필드로 꺼낸다.
+
+### 경계 — 순서 있는 표 하나
 
 ```java
+// 모든 예외를 이 advice 하나가 받는다. 다른 advice 보다 먼저 고르도록 순서를 준다.
 @RestControllerAdvice
-@Slf4j
-public class GlobalExceptionHandler {
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class ProblemAdvice {
+    static final int CLIENT_CLOSED_REQUEST = 499; // nginx 의 비표준 code. 떠난 클라이언트는 받지 못한다
+    static final String TYPE_BASE = "https://api.example.com/problems/";
 
-    @ExceptionHandler(NotFoundException.class)
-    public ResponseEntity<ErrorResponse> handleNotFound(NotFoundException e) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-            .body(ErrorResponse.of(e.getErrorCode()));
-    }
+    // code 는 공개 계약이라 바꾸거나 지우지 않는다. reason 은 로그·metric 용이다.
+    record ErrorEntry(Class<? extends Throwable> type, int status, String code, String reason) {}
 
-    @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        log.warn("Business error: {}", e.getMessage());
-        return ResponseEntity.badRequest().body(ErrorResponse.of(e.getErrorCode()));
-    }
+    // 순서가 있다. 처음 맞는 행이 status·code·reason 을 함께 정한다. 이탈이 맨 위, 5xx 가 4xx 보다 위다.
+    static final List<ErrorEntry> CATALOG = List.of(
+        new ErrorEntry(AsyncRequestNotUsableException.class, CLIENT_CLOSED_REQUEST, "client_error", "http.client_gone"),
+        new ErrorEntry(DataAccessResourceFailureException.class, 503, "service_unavailable", "storage.unavailable"),
+        new ErrorEntry(InvalidOrderException.class, 400, "invalid_input", "order.invalid_input"),
+        new ErrorEntry(OrderNotFoundException.class, 404, "not_found", "order.not_found"),
+        new ErrorEntry(NotOrderOwnerException.class, 404, "not_found", "order.not_owner"), // 없는 주문과 같은 응답
+        new ErrorEntry(OrderAlreadyPaidException.class, 409, "order_already_paid", "order.already_paid"),
+        new ErrorEntry(MethodArgumentNotValidException.class, 400, "invalid_input", "http.invalid_body"),
+        new ErrorEntry(HttpMessageNotReadableException.class, 400, "invalid_input", "http.unreadable_body"),
+        new ErrorEntry(TypeMismatchException.class, 400, "invalid_input", "http.invalid_parameter"));
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
-        String msg = e.getBindingResult().getFieldErrors().stream()
-            .map(f -> f.getField() + ": " + f.getDefaultMessage())
-            .collect(Collectors.joining(", "));
-        return ResponseEntity.badRequest()
-            .body(new ErrorResponse("VALIDATION_ERROR", msg, LocalDateTime.now()));
-    }
+    static final ErrorEntry UNCLASSIFIED = new ErrorEntry(Throwable.class, 500, "internal_server_error", "unclassified");
 
-    // 프로덕션: 스택트레이스 절대 노출 금지
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
-        log.error("Unexpected error", e);
-        return ResponseEntity.internalServerError()
-            .body(new ErrorResponse("INTERNAL_ERROR", "서버 오류", LocalDateTime.now()));
+    ResponseEntity<ProblemDetail> handle(Exception ex, HttpServletRequest request, HttpServletResponse response) {
+        ErrorEntry row = classify(ex);
+        String requestId = MDC.get("request_id");
+        boolean sent = response.isCommitted();
+        LogEvents.requestFailed(requestId, route(request), sent ? response.getStatus() : row.status(),
+            row.reason(), errorClass(row.status()), ex);
+        if (sent || row.status() == CLIENT_CLOSED_REQUEST) {
+            return null; // 응답이 이미 나갔거나 받을 클라이언트가 없다
+        }
+        ProblemDetail body = ProblemDetail.forStatus(row.status()); // title 은 status 문구, instance 는 Spring 이 채운다
+        // type 과 code 는 1:1, 일반 code 는 about:blank. Spring 7 은 type 을 두지 않으면 멤버를 뺀다
+        body.setType(URI.create(row.code().equals(genericCode(row.status())) ? "about:blank" : TYPE_BASE + row.code()));
+        body.setProperty("code", row.code());
+        body.setProperty("request_id", requestId);
+        HttpHeaders headers = new HttpHeaders();
+        if (ex instanceof ErrorResponse framework) {
+            headers.addAll(framework.getHeaders()); // 405 의 Allow, 415 의 Accept
+        }
+        return ResponseEntity.status(row.status()).headers(headers).body(body);
+    }
+
+    // 행마다 원인 사슬을 따라가며 본다. 사슬 순서가 아니라 행 순서가 이긴다.
+    static ErrorEntry classify(Throwable ex) {
+        for (ErrorEntry row : CATALOG) {
+            Throwable t = ex;
+            for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) { // 순환하는 사슬을 끊는다
+                if (row.type().isInstance(t)) {
+                    return row;
+                }
+            }
+        }
+        // Spring MVC 예외(404·405·415 등)는 status 를 가진 채 바로 던져진다. 바깥 예외만 본다.
+        if (ex instanceof ErrorResponse framework) {
+            int status = framework.getStatusCode().value();
+            return new ErrorEntry(ex.getClass(), status, genericCode(status), "http.framework_error");
+        }
+        return UNCLASSIFIED;
+    }
+
+    // 일반 code 는 status 문구에서 만든다. Spring 7 의 문구는 RFC 9110 과 같다("Content Too Large").
+    static String genericCode(int status) {
+        HttpStatus known = HttpStatus.resolve(status);
+        if (known == null) {
+            return status < 500 ? "client_error" : "server_error";
+        }
+        return known.getReasonPhrase().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_");
+    }
+
+    // 실패 status 를 묶는다: 떠난 클라이언트, 거절된 요청, 의존성 장애, 결함.
+    static String errorClass(int status) {
+        if (status == CLIENT_CLOSED_REQUEST) {
+            return "canceled";
+        }
+        if (status < 500) {
+            return "rejected";
+        }
+        return status == 502 || status == 503 || status == 504 ? "unavailable" : "fault";
+    }
+
+    private static String route(HttpServletRequest request) {
+        Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        return pattern == null ? "" : pattern.toString(); // 맞는 라우트가 없으면 빈 값
     }
 }
 ```
+
+- import 할 Spring 타입: `org.springframework.web.ErrorResponse`(Spring MVC 예외가 status·header 를 담는 interface), `org.springframework.beans.TypeMismatchException`, `org.springframework.web.context.request.async.AsyncRequestNotUsableException`(응답을 쓰려는데 클라이언트가 떠났다), `org.springframework.dao.DataAccessResourceFailureException`(DB 연결 실패).
+- 행은 원인 사슬 전체에서 찾고 행 순서가 이긴다. DB 연결 실패를 원인으로 가진 `OrderNotFoundException` 은 503 이다(실측).
+- `ErrorResponse` 를 구현하지 않는 Spring MVC 의 클라이언트 오류(`HttpMessageNotReadableException`·`TypeMismatchException`)는 행이 있어야 한다. 없으면 500 `unclassified` 다(실측). 없는 경로(`NoHandlerFoundException`·`NoResourceFoundException`)·405·415 는 `ErrorResponse` 라 프레임워크 행으로 온다.
+- `@Order` 가 없으면 `ResponseEntityExceptionHandler` 를 상속한 다른 advice(Spring Boot 의 `spring.mvc.problemdetails.enabled` 가 등록하는 것 등)가 먼저 등록됐을 때 Spring MVC 예외를 가져가 `"detail":"Method 'DELETE' is not supported."` 같은 body 를 쓴다(실측).
+- Spring 7 의 `ProblemDetail` 은 `type` 기본값이 null 이라 두지 않으면 멤버가 빠진다. `instance` 는 Spring 이 요청 경로로 채운다. 응답 body 는 `type`·`title`·`status`·`instance`·`code`·`request_id` 다(실측).
+- request_id 는 filter 가 요청마다 만들어 `X-Request-ID` header 와 MDC `request_id` 에 둔다. tracing 을 쓰면 trace ID 를 쓴다. 실패 로그는 `/observability:logging-application-convention` 의 이벤트 함수다:
+
+```java
+// 실패 하나에 한 줄. 예외는 타입 이름만 남긴다. 문구에는 SQL·요청 값이 섞일 수 있다.
+public static void requestFailed(String requestId, String route, int status, String reason, String errorClass, Throwable cause) {
+    LOG.atWarn()
+        .setMessage("request failed")
+        .addKeyValue("event", "http.request.failed")
+        .addKeyValue("request_id", requestId)
+        .addKeyValue("route", route)
+        .addKeyValue("status", status)
+        .addKeyValue("error_reason", reason)
+        .addKeyValue("error_class", errorClass)
+        .addKeyValue("exception_type", cause.getClass().getName())
+        .log();
+}
+```
+
+- 핸들러가 없는 404 는 DispatcherServlet 이 `org.springframework.web.servlet.PageNotFound` logger 에 WARN 을 한 줄 더 남긴다(실측). filter 처럼 DispatcherServlet 밖에서 난 예외는 이 advice 를 거치지 않는다.
+- 테스트: MockMvc `standaloneSetup(controller).setControllerAdvice(new ProblemAdvice())` 로 행마다 status·body·header(405 `Allow`, 415 `Accept`)·로그 한 줄(Logback `ListAppender` 의 key-value)을 확인하고, 원인 문장이 body·로그에 없는지 본다. 표 규칙(이탈 행이 맨 위, 5xx 행이 4xx 행 위, 5xx 는 일반 code, code·reason 형식, 같은 code 는 같은 status)도 검사한다. 고의 위반 14종(`@Order` 삭제, 원인 사슬 안 보기, header 복사 삭제, committed 검사 삭제, `TypeMismatchException` 행 삭제, 로그에 예외 문장, `detail` 에 메시지 등)이 모두 실패했다.
 
 **IMPORTANT**: Controller에서 try-catch 금지. 모든 예외는 글로벌 핸들러가 처리.
 
@@ -466,7 +534,7 @@ void 결제_실패_시_롤백() {
 □ Request/Response DTO 생성 (Record)
 □ Bean Validation 어노테이션 (@NotNull, @Valid)
 □ Service에 @Transactional 적절히 설정
-□ 도메인 예외 정의 + GlobalExceptionHandler 매핑
+□ 도메인 예외(HTTP 없음, 고정 문구) + ProblemAdvice 표에 행 추가
 □ Controller → Service → Repository 계층 준수
 □ 단위 테스트 + @WebMvcTest 작성
 □ API 버전 경로 확인 (/api/v1/...)
