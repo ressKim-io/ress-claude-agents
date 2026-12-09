@@ -22,21 +22,22 @@ cp -r plugins/architecture/skills/<이름> <프로젝트>/.claude/skills/
 
 - [`messaging`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/messaging/README.md)
 - [`observability`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/observability/README.md)
-- [`k8s`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/k8s/README.md)
 - [`java`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/java/README.md)
+- [`k8s`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/k8s/README.md)
 - [`cicd`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/cicd/README.md)
 - [`infra`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/infra/README.md)
 - [`platform`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/platform/README.md)
 - [`service-mesh`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/service-mesh/README.md)
+- [`dx`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/dx/README.md)
 - [`go`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/README.md)
 - [`sre`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/sre/README.md)
-- [`dx`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/dx/README.md)
+- [`rust`](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/rust/README.md)
 
 ## 설치본에 포함되지 않는 것
 
 **권한 규칙** (`permissions.deny`) 도 실리지 않는다. agent 의 Permission Boundary 는 설치본에서 강제되지 않는 안내문이다.
 
-## Skills (25)
+## Skills (26)
 
 | 이름 | 설명 |
 |---|---|
@@ -48,6 +49,7 @@ cp -r plugins/architecture/skills/<이름> <프로젝트>/.claude/skills/
 | `/architecture:contract-first` | Contract-First 개발 — OpenAPI 3.1 spec-first, Protobuf/gRPC, AsyncAPI, Schema Registry, 코드 생성 CI 파이프라인 |
 | `/architecture:data-mesh` | Data Mesh — 도메인 소유권, Data as a Product, 셀프서비스 데이터 플랫폼, 연합 거버넌스, Spring Boot·Go data product 구현 |
 | `/architecture:distributed-lock` | 분산 락 — Redisson(Spring Boot), Redsync(Go Redlock), ShedLock 스케줄러 중복 방지, Fencing Token |
+| `/architecture:error-catalog` | API 오류 카탈로그 설계 — 기능 쪽 오류 정의, 경계의 순서 있는 분류 표 하나, 공개 code·내부 reason 분리, 5xx 일반 code, RFC 9457 응답·실패 로그 필드, 표를 … |
 | `/architecture:graphql-federation` | GraphQL Federation — Apollo Federation v2 Supergraph, Subgraph 스키마 설계, Go gqlgen·Spring DGS 구현, Router 배포, … |
 | `/architecture:grpc` | gRPC 서비스 설계 — Protocol Buffers, buf 설정, Go·Spring 구현, 스트리밍, 에러 처리, 인터셉터, gRPC-Gateway |
 | `/architecture:hexagonal-clean-architecture` | Hexagonal(Ports & Adapters)·Clean Architecture — 의존성 역전, 도메인 중심 계층 구조, Spring Boot·Go 구현 |
