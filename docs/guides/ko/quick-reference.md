@@ -54,7 +54,7 @@
 
 ```
 Spring 신규 프로젝트:
-  /java:spring-patterns → /java:effective-java → /java:spring-security → /java:spring-testing
+  /java:spring-patterns → /java:spring-error-handling → /java:effective-java → /java:spring-security → /java:spring-testing
 
 Spring 성능 최적화:
   /java:jvm-performance → /java:concurrency-spring → /java:spring-cache → /java:spring-jooq

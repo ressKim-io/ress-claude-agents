@@ -58,7 +58,8 @@
 | Category | Skill | Key Content |
 |----------|-------|-------------|
 | Basics | `/java:effective-java` | Record, Builder, DI, immutability, Modern Java |
-| Basics | `/java:spring-patterns` | @Transactional, DTO/Entity, exception strategy, layering |
+| Basics | `/java:spring-patterns` | @Transactional, DTO/Entity, layering |
+| Basics | `/java:spring-error-handling` | Exceptions → RFC 9457 responses and one failure log line |
 | Data | `/java:spring-data` | JPA, QueryDSL patterns |
 | Data | `/java:spring-jooq` | jOOQ DSL, code generation, Keyset Pagination |
 | Caching | `/java:spring-cache` | Redis caching strategies |
