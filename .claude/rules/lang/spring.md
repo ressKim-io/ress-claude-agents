@@ -162,11 +162,11 @@ MUST 입력 검증: `@Valid` + Bean Validation(`@NotNull`, `@Size` 등) 조합.
 
 ## 테스트
 
-`@WebMvcTest`: Controller 슬라이스 테스트 — Service는 `@MockBean` 처리.
+`@WebMvcTest`: Controller 슬라이스 테스트 — Service는 `@MockitoBean` 처리 (Spring Boot 의 `@MockBean` 은 3.4 에서 deprecated, 4.0 에서 삭제).
 `@DataJpaTest`: Repository 슬라이스 테스트 — 인메모리 DB 자동 구성.
 `@SpringBootTest`: 통합 테스트 — PREFER 최소화, 느리고 무겁다.
 
-NEVER `@MockBean` 남용 — 실제 빈 우선. 모킹이 많으면 테스트 신뢰도가 낮아진다.
+NEVER `@MockitoBean` 남용 — 실제 빈 우선. 모킹이 많으면 테스트 신뢰도가 낮아진다.
 
 ---
 
