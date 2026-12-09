@@ -31,10 +31,10 @@ Gin 패턴 선택
 // internal/handler/user_handler.go
 type UserHandler struct {
     userService service.UserService
-    logger      *zap.Logger
+    logger      *slog.Logger
 }
 
-func NewUserHandler(us service.UserService, logger *zap.Logger) *UserHandler {
+func NewUserHandler(us service.UserService, logger *slog.Logger) *UserHandler {
     return &UserHandler{
         userService: us,
         logger:      logger,
@@ -54,7 +54,8 @@ func (h *UserHandler) GetUser(c *gin.Context) {
             c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
             return
         }
-        h.logger.Error("failed to get user", zap.Error(err))
+        // 오류 문장에는 SQL·입력 값이 섞일 수 있어 타입 이름만 남긴다
+        h.logger.ErrorContext(c.Request.Context(), "get user failed", "user_id", id, "exception_type", fmt.Sprintf("%T", err))
         c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
         return
     }
@@ -67,10 +68,10 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 
 ```go
 // internal/handler/router.go
-func SetupRouter(h *UserHandler) *gin.Engine {
+func SetupRouter(h *UserHandler, logger *slog.Logger) *gin.Engine {
     r := gin.New()
     r.Use(gin.Recovery())
-    r.Use(ginzap.Ginzap(logger, time.RFC3339, true))
+    r.Use(LoggingMiddleware(logger))
 
     api := r.Group("/api/v1")
     {
@@ -90,28 +91,38 @@ func SetupRouter(h *UserHandler) *gin.Engine {
 ## Middleware
 
 ```go
-func AuthMiddleware() gin.HandlerFunc {
+// verify 는 토큰의 사용자 ID 를 돌려준다. 키 조회 장애까지 401 로 보내지 않으려면 오류를 구분한다
+func AuthMiddleware(verify func(ctx context.Context, token string) (int64, error)) gin.HandlerFunc {
     return func(c *gin.Context) {
-        token := c.GetHeader("Authorization")
-        if token == "" {
-            c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+        token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+        if !ok || token == "" {
+            unauthorized(c)
             return
         }
-        // validate token...
+        userID, err := verify(c.Request.Context(), token)
+        if err != nil {
+            unauthorized(c)
+            return
+        }
         c.Set("userID", userID)
         c.Next()
     }
 }
 
-func LoggingMiddleware(logger *zap.Logger) gin.HandlerFunc {
+func unauthorized(c *gin.Context) {
+    c.Header("WWW-Authenticate", "Bearer") // 401 응답은 challenge 를 보내야 한다 (RFC 9110)
+    c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+}
+
+func LoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
     return func(c *gin.Context) {
         start := time.Now()
         c.Next()
-        logger.Info("request",
-            zap.String("method", c.Request.Method),
-            zap.String("path", c.Request.URL.Path),
-            zap.Int("status", c.Writer.Status()),
-            zap.Duration("latency", time.Since(start)),
+        logger.InfoContext(c.Request.Context(), "request",
+            "method", c.Request.Method,
+            "route", c.FullPath(), // 원본 경로 대신 라우트 패턴: id·token 이 값으로 섞이지 않는다
+            "status", c.Writer.Status(),
+            "latency_ms", time.Since(start).Milliseconds(),
         )
     }
 }
@@ -129,7 +140,7 @@ type CreateUserRequest struct {
 func (h *UserHandler) CreateUser(c *gin.Context) {
     var req CreateUserRequest
     if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"}) // 검증 문장(필드 경로·입력 값)은 넣지 않는다
         return
     }
     // ...
@@ -150,11 +161,16 @@ c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 ```
 
+handler 마다 오류→status 분기가 늘면 handler 는 `_ = c.Error(err)` 후 return 하고, middleware 하나가 순서 있는 표로 RFC 9457 응답과 실패 로그를 만든다. 전체 코드(Gin v1.12.0 에서 실행 확인): [go-gin](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/skills/go-gin/SKILL.md)
+
 ## Anti-patterns
 
 | Mistake | Correct | Why |
 |---------|---------|-----|
 | `c.Abort()` without response | `c.AbortWithStatusJSON()` | 클라이언트에 응답 필요 |
-| Using `c.Copy()` in goroutine | Context 데이터 미리 추출 | 원본 context는 요청 후 무효화 |
+| goroutine 에 `c` 를 그대로 넘김 | `c.Copy()` 또는 꺼낸 값 | handler 가 끝나면 Context 가 다음 요청에 재사용된다 |
+| `gin.H{"error": err.Error()}` | 고정 문구 | binding·driver 문구(필드 경로·SQL)가 그대로 나간다 |
+| `c.BindJSON`·`c.Bind` | `c.ShouldBindJSON` | 실패하면 400 상태 줄을 먼저 써서 원하는 body 를 쓸 수 없다 |
+| 서비스에 `c` 를 ctx 로 넘김 | `c.Request.Context()` | `ContextWithFallback` 이 꺼져 있으면 취소가 전달되지 않는다 |
 | `panic` for errors | Error response 반환 | Recovery 미들웨어 의존 금지 |
 | Business logic in handler | Service 계층으로 분리 | 핸들러는 HTTP만 처리 |
