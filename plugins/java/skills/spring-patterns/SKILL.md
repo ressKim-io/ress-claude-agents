@@ -485,3 +485,5 @@ void 결제_실패_시_롤백() {
 | `/java:spring-jooq` | jOOQ SQL 중심 개발 |
 | `/java:effective-java` | Java 코드 품질 패턴 |
 | `/java:refactoring-spring` | Spring 리팩토링 패턴 |
+| `/architecture:error-catalog` | 오류 code 체계, `@RestControllerAdvice` 를 순서 있는 분류 표 하나로 |
+| `/observability:logging-application-convention` | SLF4J fluent API 로그 이벤트 카탈로그 |

@@ -61,7 +61,7 @@ PATCH /orders/123 { "status": "cancelled" }
 
 ## CRITICAL: RFC 9457 에러 응답
 
-**IMPORTANT**: 모든 API 에러는 RFC 9457 형식 사용
+**IMPORTANT**: 모든 API 에러는 RFC 9457 형식 사용 (`Content-Type: application/problem+json`)
 
 ```json
 {
@@ -69,25 +69,39 @@ PATCH /orders/123 { "status": "cancelled" }
   "title": "Insufficient Funds",
   "status": 400,
   "detail": "Your balance is $30, but requires $50.",
-  "instance": "/accounts/123/transactions/456"
+  "instance": "/accounts/123/transactions/456",
+  "code": "insufficient_funds",
+  "request_id": "6S4QK2Z3PL7XN2VJ5TQW7RRB3E",
+  "balance": 30
 }
 ```
 
 | 필드 | 설명 |
 |------|------|
-| `type` | 에러 유형 URI (문서 링크) |
-| `title` | 에러 요약 (고정) |
+| `type` | 에러 유형 URI (문서 링크). 유형의 주 식별자이고 `code` 와 1:1. 일반 code 면 `about:blank` — status 말고는 의미가 없다 |
+| `title` | 에러 유형 요약. 발생마다 바꾸지 않는다 |
 | `status` | HTTP 상태 코드 |
-| `detail` | 구체적 설명 (클라이언트용) |
+| `detail` | 이번 발생에 대한 사람용 설명. 예외 메시지·stack 을 넣지 않는다 |
 | `instance` | 발생 리소스 URI |
+| `code` (확장) | 클라이언트가 분기하는 기계용 code — type 의 짧은 이름. 추가만 하고, 5xx 는 status 의 일반 code |
+| `request_id` (확장) | 응답 header·서버 로그와 같은 ID |
+| 그 밖의 확장 | 클라이언트가 읽을 값 (`balance`) — detail 문장에서 꺼내 읽게 하지 않는다 |
+
+- type: RFC 9457 §3.1.1 — "Consumers MUST use the "type" URI (after resolution, if necessary) as the problem type's primary identifier". 그래서 code 마다 type 을 하나 두어, 어느 쪽으로 분기해도 같게 한다.
+- title: §3.1.3 — "SHOULD NOT change from occurrence to occurrence of the problem, except for localization". `about:blank` 면 status 문구를 쓴다(§4.2.1).
+- 확장 멤버: RFC 9457 §3.2 — "Problem type definitions MAY extend the problem details object with additional members". 클라이언트는 모르는 확장을 "MUST ignore" 한다.
+- detail: §3.1.4 — "ought to focus on helping the client correct the problem, rather than giving debugging information", "Consumers SHOULD NOT parse the "detail" member for information". 그래서 분기는 `code` 로, 값은 확장 멤버로 준다.
+- code 체계, 경계의 분류 표, 5xx 일반 code 규칙은 [error-catalog](../error-catalog/SKILL.md).
 
 ### HTTP 상태 코드
 
 ```
 2xx 성공: 200 OK, 201 Created, 204 No Content
 4xx 클라이언트: 400 Bad Request, 401 Unauthorized, 403 Forbidden,
-               404 Not Found, 409 Conflict, 422 Unprocessable, 429 Rate Limit
-5xx 서버: 500 Internal, 502 Bad Gateway, 503 Unavailable
+               404 Not Found, 409 Conflict, 413 Content Too Large,
+               422 Unprocessable Content, 429 Too Many Requests (RFC 6585)
+5xx 서버: 500 Internal Server Error, 502 Bad Gateway, 503 Service Unavailable,
+          504 Gateway Timeout
 ```
 
 ### Spring Boot 구현
@@ -97,9 +111,9 @@ PATCH /orders/123 { "status": "cancelled" }
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleNotFound(ResourceNotFoundException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-            HttpStatus.NOT_FOUND, ex.getMessage());
-        problem.setType(URI.create("https://api.example.com/errors/not-found"));
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND); // detail 에 ex.getMessage() 를 넣지 않는다
+        problem.setProperty("code", "not_found");                    // Jackson 이 최상위 멤버로 펼친다
+        problem.setProperty("request_id", MDC.get("request_id"));    // 요청 filter 가 MDC 에 넣은 값
         return problem;
     }
 }
@@ -109,13 +123,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 ```go
 type ProblemDetail struct {
-    Type     string `json:"type,omitempty"`
-    Title    string `json:"title"`
-    Status   int    `json:"status"`
-    Detail   string `json:"detail,omitempty"`
-    Instance string `json:"instance,omitempty"`
+    Type      string `json:"type,omitempty"`
+    Title     string `json:"title"`
+    Status    int    `json:"status"`
+    Detail    string `json:"detail,omitempty"`
+    Instance  string `json:"instance,omitempty"`
+    Code      string `json:"code"`       // 확장 멤버
+    RequestID string `json:"request_id"` // 확장 멤버
 }
 ```
+
+Echo v5 의 `ProblemDetailsHTTPErrorHandler(exposeError)` 는 true 면 일반 오류와 `*HTTPError` 가 감싼 오류의 문장을 `detail` 에 넣는다. `ProblemError` 에는 확장 필드가 없어 `code`·`request_id` 를 싣지 못하므로 `HTTPErrorHandler` 를 직접 두고 위 구조체를 쓴다 (`/go:go-error-handling`).
 
 ---
 
@@ -236,12 +254,16 @@ GET /v2/users
 # 필수 헤더
 Content-Type: application/json
 Authorization: Bearer <token>
-X-Request-ID: uuid
+
+# 응답 헤더 — 서버가 만든 ID. 에러 body·로그의 request_id 와 같은 값
+X-Request-ID: 6S4QK2Z3PL7XN2VJ5TQW7RRB3E
 
 # Rate Limiting 헤더
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 95
 ```
+
+클라이언트가 보낸 `X-Request-ID` 는 신뢰하는 프록시가 붙인 것만 이어 쓴다.
 
 **IMPORTANT**: 프로덕션 에러 응답에서 숨길 것:
 - 내부 스택트레이스
@@ -258,6 +280,7 @@ X-RateLimit-Remaining: 95
 | `POST /users/123/delete` | `DELETE /users/123` |
 | 에러에 200 반환 | 적절한 4xx/5xx |
 | 에러 형식 불일치 | RFC 9457 표준 |
+| `detail` 에 예외 메시지 (`ex.getMessage()`) | 클라이언트용 detail 을 직접 쓰고, 분기는 `code` 로 |
 | SELECT * 응답 | 필요한 필드만 |
 | 버전 없이 배포 | `/v1/` 처음부터 |
 
@@ -272,7 +295,8 @@ X-RateLimit-Remaining: 95
 ### 에러 처리
 - [ ] RFC 9457 형식
 - [ ] 적절한 HTTP 상태 코드
-- [ ] 프로덕션에서 내부 정보 숨김
+- [ ] 클라이언트 분기는 `code` 확장 멤버 (detail 파싱 금지), type 과 code 1:1
+- [ ] 프로덕션에서 내부 정보 숨김 (detail 에 예외 메시지·stack 없음)
 
 ### 페이지네이션
 - [ ] 기본값 (limit=20)
@@ -281,3 +305,13 @@ X-RateLimit-Remaining: 95
 ### 보안
 - [ ] Rate Limiting
 - [ ] 입력 검증
+
+---
+
+## Sources / Verified
+
+에러 응답 절의 출처·인용은 [2026-12-09 오류 카탈로그 검증 기록](https://github.com/ressKim-io/ress-claude-agents/blob/main/docs/audit/2026-12-09-error-catalog-verification.md) 에 있다.
+
+- [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) §3·§3.1.1·§3.1.3·§3.1.4·§3.2·§4.2.1 · [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) §15.5·§15.6 · [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585.html) §4 — 검증일 2026-12-09 · ✅ verified · subagent
+- [Spring ProblemDetail](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/http/ProblemDetail.html) · [Spring Error Responses](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html) — 검증일 2026-12-09 · ✅ verified (예시는 Spring Framework 7.0.8 로 컴파일) · subagent·Claude
+- Echo v5.4.7 `rfc9457.go` — 검증일 2026-12-09 · ✅ 로컬 실측 (module cache 소스) · Claude
