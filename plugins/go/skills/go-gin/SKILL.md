@@ -39,7 +39,8 @@ func (a *API) Routes() http.Handler {
 }
 
 // limitBody 는 Gin 앞에서 body 크기를 제한한다. http.MaxBytesReader 는 받은 writer 가 서버의 원래
-// writer 일 때만 한도 초과 뒤 연결을 닫게 한다. Gin 의 c.Writer 를 넘기면 연결이 그대로 남는다.
+// writer 일 때만 한도 초과 뒤 연결을 닫게 한다. Gin 의 c.Writer 를 넘기면 그 표시가 빠져, 남은 body 가
+// 256 KiB 보다 적으면 net/http 가 그것을 읽어 버리고 연결을 다시 쓴다.
 func limitBody(next http.Handler, n int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, n)
@@ -50,8 +51,8 @@ func limitBody(next http.Handler, n int64) http.Handler {
 
 - `r.Use` 는 NoRoute·NoMethod handler 앞에도 붙는다(`Use` 가 404·405 handler 목록을 다시 만든다). NoRoute·NoMethod 를 두지 않으면 Gin 이 `404 page not found` 같은 text/plain 을 쓴다.
 - `HandleMethodNotAllowed` 기본값은 false 다. 켜면 Gin 이 `Allow` header 를 채운다.
-- `gin.CustomRecoveryWithWriter(nil, …)` 는 writer 가 nil 이라 Gin 자체 기록을 쓰지 않는다. 끊긴 연결에서 난 panic(`EPIPE`·`ECONNRESET`·`http.ErrAbortHandler`)은 handle 함수를 부르지 않고 그 오류를 `c.Error` 로 넘긴다. 클라이언트 이탈(499)이 아니면 행이 없어 `unclassified` 로 기록된다.
-- body 한도를 `c.Writer` 로 걸어도 413 은 같지만, 서버가 남은 body 를 읽어 버리고 연결을 다시 쓴다(실측).
+- `gin.CustomRecoveryWithWriter(nil, …)` 는 writer 가 nil 이라 Gin 자체 기록을 쓰지 않는다. 끊긴 연결에서 난 panic(`EPIPE`·`ECONNRESET`)과 `http.ErrAbortHandler`(handler 를 중단하라는 net/http 의 값. `httputil.ReverseProxy` 는 응답 도중 upstream 이 끊기면 이것을 던진다)는 handle 함수를 부르지 않고 `c.Error` 로 넘기며 panic 을 멈춘다. 그대로 두면 net/http 가 연결을 끊지 못해 잘린 body 가 완결된 200 으로 끝나므로, problemErrors 가 로그를 남긴 뒤 `ErrAbortHandler` 를 다시 던진다(실측). 클라이언트 이탈(499)이 아니면 행이 없어 `unclassified` 로 기록된다.
+- body 한도를 `c.Writer` 로 걸어도 413 은 같지만 연결을 닫으라는 표시가 빠진다. 남은 body 가 256 KiB(net/http 의 `maxPostHandlerReadBytes`)보다 적으면 서버가 그것을 읽어 버리고 연결을 다시 쓴다(실측).
 - main 은 `gin.SetMode(gin.ReleaseMode)`(또는 `GIN_MODE=release`)를 부른다. debug 모드는 경고와 라우트 목록을 stdout 에 쓴다. `http.Server` 의 timeout·`ErrorLog` 연결은 `/go:go-error-handling` 과 같다.
 
 ## 오류 → problem 응답
@@ -76,7 +77,12 @@ func (a *API) problemErrors(c *gin.Context) {
 	if written {
 		sent = c.Writer.Status() // 응답이 이미 나갔다. 로그에는 클라이언트가 받은 status 를 남긴다
 	}
-	a.log.RequestFailed(ctx, id, c.FullPath(), sent, row.reason, errorClass(row.status), errorKind(err), err)
+	a.log.RequestFailed(ctx, id, route(c), sent, row.reason, errorClass(row.status), errorKind(err), err)
+	if errors.Is(err, http.ErrAbortHandler) {
+		// Gin 의 recovery 는 이 panic 을 멈추고 c.Error 로 넘긴다. net/http 에 다시 던져야 연결이 끊겨,
+		// 응답 도중의 중단(ReverseProxy 의 upstream 끊김 등)이 완결된 응답으로 보이지 않는다.
+		panic(http.ErrAbortHandler)
+	}
 	if written {
 		return // body 를 더 쓰면 응답이 깨진다
 	}
@@ -94,9 +100,19 @@ func (a *API) problemErrors(c *gin.Context) {
 		a.log.ResponseWriteFailed(ctx, id, werr)
 	}
 }
+
+// route 는 맞은 라우트를 net/http 의 r.Pattern 처럼 "POST /api/v1/orders" 로 적는다. 경로 값이 아니라
+// 패턴이고, 맞은 라우트가 없으면(404·405) 빈 문자열이다.
+func route(c *gin.Context) string {
+	if c.FullPath() == "" {
+		return ""
+	}
+	return c.Request.Method + " " + c.FullPath()
+}
 ```
 
-- `classify`·`problem`·`problemType`·`statusTitle`·`errorClass`·`errorKind`·`requestID`·`logevent` 는 `/go:go-error-handling` 의 것을 그대로 쓴다. net/http 판의 `fail` 과 같은 일을 하고, 응답을 보냈는지는 `c.Writer.Written()` 으로 안다. `c.Writer.Flush()` 도 header 를 먼저 쓴다.
+- `classify`·`problem`·`problemType`·`statusTitle`·`errorClass`·`errorKind`·`logevent` 는 `/go:go-error-handling` 의 것을 그대로 쓴다. net/http 판의 `fail` 과 같은 일을 하고, 응답을 보냈는지는 `c.Writer.Written()` 으로 안다. `c.Writer.Flush()` 도 header 를 먼저 쓴다.
+- Gin 의 `Written()` 은 1xx 도 보낸 것으로 센다. `c.Writer` 로 103 같은 1xx 를 보낸 뒤 실패하면 problem 응답 대신 body 없는 200 이 나간다(실측). Gin handler 에서는 1xx 를 보내지 않는다.
 - 실패 하나에 `c.Error` 는 한 번이다. middleware 는 마지막 오류만 본다. `c.Error(nil)` 은 panic 한다.
 - handler 가 `c.Status(http.StatusCreated)` 만 부르고 실패를 넘기면, 아직 보내지 않은 상태라 problem 응답이 대신 나간다.
 - 표에 Gin 경계의 sentinel 행을 더한다. `errPanicked` 는 deadline 행 바로 아래(5xx fault 자리), 나머지는 4xx 행 사이에 둔다. `errInvalidBody`·`errRequestTooLarge` 행은 `/go:go-error-handling` 에 이미 있다:
@@ -128,13 +144,13 @@ var (
 // text 를 stderr 에 쓰고 body 없는 500 을 보낸다.
 func (a *API) recovered(c *gin.Context, rec any) {
 	ctx := c.Request.Context()
-	a.log.HandlerPanicked(ctx, requestID(ctx), c.FullPath(), rec, debug.Stack())
+	a.log.HandlerPanicked(ctx, requestID(ctx), route(c), rec, debug.Stack())
 	_ = c.Error(errPanicked)
 	c.Abort() // 남은 handler 를 건너뛴다. 빠뜨리면 panic 난 middleware 뒤의 handler 가 돈다
 }
 ```
 
-logevent 에 이벤트 하나(`define("http.handler.panicked", slog.LevelError, "handler panicked")`)와 key 하나(`keyStacktrace = "exception_stacktrace"`)를 더한다:
+logevent 에 이벤트 하나(`var handlerPanicked = define("http.handler.panicked", slog.LevelError, "handler panicked")`)와 key 하나(`keyStacktrace = "exception_stacktrace"`)를 더한다:
 
 ```go
 // HandlerPanicked 는 panic 값의 타입과 stack 을 남긴다. panic 값의 문장은 요청 값을 담을 수 있어 남기지 않는다.
@@ -150,12 +166,20 @@ func (lg *Logger) HandlerPanicked(ctx context.Context, requestID, route string, 
 ## request ID 와 인증 middleware
 
 ```go
+type requestIDKey struct{}
+
 // withRequestID 는 응답 header·body·로그가 함께 쓰는 ID 를 요청마다 만든다.
 func withRequestID(c *gin.Context) {
 	id := rand.Text()
 	c.Header("X-Request-ID", id)
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), requestIDKey{}, id))
 	c.Next()
+}
+
+// requestID 는 withRequestID 가 context 에 둔 ID 다. 없으면 빈 문자열이다.
+func requestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return id
 }
 
 type userIDKey struct{}
@@ -175,7 +199,9 @@ func (a *API) requireUser(c *gin.Context) {
 
 func (a *API) authenticate(c *gin.Context) (int64, error) {
 	scheme, token, ok := strings.Cut(c.GetHeader("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" { // scheme 은 대소문자를 가리지 않는다
+	// scheme 은 대소문자를 가리지 않고(RFC 9110 §11.1), 뒤의 공백은 하나 이상일 수 있다(§11.4 의 1*SP).
+	token = strings.TrimLeft(token, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return 0, errUnauthenticated
 	}
 	return a.verify(c.Request.Context(), token)
@@ -250,14 +276,16 @@ func (a *API) getOrder(c *gin.Context) {
 
 | 테스트 | 확인하는 것 |
 |---|---|
-| `TestProblemResponses` | 깨진 JSON·검증 실패·잘못된 path 값·기능 오류·토큰 없음·다른 scheme·틀린 토큰·검증기 장애(504)·없는 라우트·틀린 메서드마다 status, problem 다섯 필드, `WWW-Authenticate`·`Allow`, 로그 한 줄, 원인 문장 없음 |
+| `TestProblemResponses` | 깨진 JSON·검증 실패·잘못된 path 값·기능 오류·토큰 없음·다른 scheme·틀린 토큰·검증기 장애(504)·없는 라우트·틀린 메서드마다 status, problem 다섯 필드, `WWW-Authenticate`·`Allow`, 로그 한 줄(route 는 `POST /api/v1/orders` 모양), 원인 문장 없음 |
 | `TestPanicBecomesProblem` | handler·middleware 의 panic 이 500 과 로그 두 줄이 되고, stack 에 panic 난 함수가 있고 panic 문장은 없다. middleware panic 뒤 handler 는 돌지 않는다 |
 | `TestClientGone` | 취소된 요청 context 는 499, body 없음 |
 | `TestErrorAfterResponseStarted` | 쓴 뒤·Flush 뒤의 오류는 body 그대로, 로그 status 는 보낸 값. `c.Status` 만 부른 뒤의 오류는 problem 응답이고 `Content-Length` 가 지워진다 |
-| `TestBodyLimitClosesConnection` | `httptest.NewServer` 에 한도보다 100 KiB 큰 body 를 보내 413 과 `Connection: close` 를 받는다. `c.Writer` 로 건 한도는 연결을 닫지 못한다 |
+| `TestBodyLimitClosesConnection` | `httptest.NewServer` 에 한도보다 100 KiB 큰 body 를 보내 413 과 `Connection: close` 를 받는다. `c.Writer` 로 건 한도는 100 KiB 초과면 연결을 다시 쓰고 300 KiB 초과면 닫는다 |
+| `TestAbortHandlerReachesNetHTTP` | `http.ErrAbortHandler` panic 은 응답 전이든 도중이든 연결이 끊겨 클라이언트가 읽기 오류를 받는다. 로그는 한 줄 |
+| `TestInformationalCountsAsWritten` | 1xx 를 보낸 뒤의 오류는 body 없는 200 이 된다 (위 1xx 설명의 근거) |
 
 - 표 계약·완전성 테스트(`TestCatalogMatchesContract`·`TestCatalogCoversSentinels` 등)는 `/go:go-error-handling` 의 것을 그대로 돌린다. 행 없는 sentinel 을 더하면 실패한다.
-- 고의 위반 17종(recovery 를 problemErrors 바깥에 두기, `gin.Recovery()`, `c.Abort` 빼기, `BindJSON`, `Written` 검사 빼기, NoRoute 빼기, `c.Writer` 로 body 제한, panic 문장 로그, 검증기 장애를 401 로 바꾸기 등)이 모두 테스트에서 실패했다.
+- 고의 위반 22종(recovery 를 problemErrors 바깥에 두기, `gin.Recovery()`, `c.Abort` 빼기, `BindJSON`, `Written` 검사 빼기, NoRoute 빼기, `c.Writer` 로만 body 제한, panic 문장 로그, 검증기 장애를 401 로 바꾸기, `ErrAbortHandler` 를 다시 던지지 않기, route 에 method 빼기 등) 가운데 21종이 테스트에서 실패했다. 남은 1종(바깥 limitBody 를 둔 채 안쪽에 `c.Writer` 한도를 더함)은 동작이 같은 변이다.
 
 ## Anti-Patterns
 
@@ -276,7 +304,7 @@ func (a *API) getOrder(c *gin.Context) {
 
 이 skill 을 적용한 결과가 다음 조건을 만족해야 한다:
 
-1. **[기능 검증]** — 위 테스트 표의 시나리오가 `go test -race ./...` 를 통과한다. 모든 실패 응답이 `application/problem+json` 다섯 필드이고, 성공 요청은 로그를 남기지 않는다
+1. **[기능 검증]** — 위 테스트 표의 시나리오가 `go test -race ./...` 를 통과한다. 클라이언트가 받는 실패 응답은 모두 `application/problem+json` 다섯 필드이고(499 는 body 없음), 성공 요청은 로그를 남기지 않는다
 2. **[안전성]** — 응답 body·로그에 `err.Error()`·바인딩 문장·panic 값 문장이 없다. 401 응답에 `WWW-Authenticate` 가 있고, body 한도 초과는 413 과 연결 닫기다
 3. **[일관성]** — 표·code·reason·로그 이벤트가 `/go:go-error-handling` 과 같고, `gofmt -l .`·`go vet ./...` 결과가 0건이다
 
@@ -288,4 +316,5 @@ func (a *API) getOrder(c *gin.Context) {
 ## Sources / Verified
 
 - [Gin v1.12.0](https://github.com/gin-gonic/gin/tree/v1.12.0) — `context.go`(`Error`·`MustBindWith`·`Copy`·`ContextWithFallback`), `gin.go`(`Use`·`serveError`·405 `Allow`), `recovery.go`, `response_writer.go` — 검증일 2026-12-09 · ✅ 로컬 실측 (module cache 소스, scratch 모듈 테스트와 고의 위반) · Claude
-- [net/http `MaxBytesReader`](https://pkg.go.dev/net/http#MaxBytesReader) — "If possible, it tells the ResponseWriter to close the connection after the limit has been reached." · [RFC 9110 §11.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1) — 401 의 `WWW-Authenticate` — 검증일 2026-12-09
+- [net/http `MaxBytesReader`](https://pkg.go.dev/net/http#MaxBytesReader) — "If possible, it tells the ResponseWriter to close the connection after the limit has been reached." · go1.27.4 `net/http/server.go` `maxPostHandlerReadBytes = 256 << 10` — 검증일 2026-12-09 · ✅ 로컬 실측
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) §11.1 "It uses a case-insensitive token to identify the authentication scheme" · §11.4 `credentials = auth-scheme [ 1*SP ( token68 / #auth-param ) ]` · §11.6.1 — 401 의 `WWW-Authenticate` — 검증일 2026-12-09 · ✅ verified
