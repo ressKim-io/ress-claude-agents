@@ -26,6 +26,8 @@ description: "Go 코드를 리뷰하고 개선점을 제안합니다"
 - [ ] 에러 래핑 (`fmt.Errorf("...: %w", err)`)
 - [ ] 에러 무시 없음 (`_ = err` 지양)
 - [ ] 적절한 에러 체크 (`errors.Is`, `errors.As`)
+- [ ] 오류→HTTP status 변환이 경계 한 곳(순서 있는 표)에만 있음 (`/go:go-error-handling`)
+- [ ] 응답 body·로그에 원인 문장(`err.Error()`) 없음
 
 ### Testing
 - [ ] 변경된 코드에 대한 테스트 존재

@@ -148,6 +148,8 @@ c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 ```
 
+handler 마다 오류→status 분기가 늘면 handler 는 `_ = c.Error(err)` 후 return 하고, middleware 하나가 순서 있는 표로 응답과 실패 로그를 만든다. 방법은 `/go:go-error-handling`.
+
 ## Anti-patterns
 
 | Mistake | Correct | Why |
