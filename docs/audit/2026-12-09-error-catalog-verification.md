@@ -7,7 +7,7 @@
 | 검증일 | 2026-12-09 |
 | 검증 방법 | web-fetch subagent 가 원문 문장을 그대로 인용(요약 금지, 없으면 "not found") → 자산 작성 중 로컬 실행(Go scratch module, Echo·Gin adapter, javac·java, Python venv) → 독립 리뷰(사실·출처 / Go 정확성·레포 규격)의 지적을 코드로 재현한 뒤 고침 |
 | toolchain | go1.27.4 (최신 stable 은 1.27.5), OpenJDK 25.0.5.1, Python 3.15 venv |
-| 라이브러리 | Echo v5.4.7·Gin v1.12.0 (둘 다 2026-12-09 기준 최신), pgx v5.13.0 소스, slf4j-api 2.0.18, Spring Framework 7.0.8 (문서는 7.1.0), ArchUnit 1.4.1 (문서는 1.5.1), structlog 26.1.0, import-linter 2.17 |
+| 라이브러리 | Echo v5.4.7·Gin v1.12.0 (둘 다 2026-12-09 기준 최신), pgx v5.13.0 소스, slf4j-api 2.0.18, Spring Framework 7.0.8 (문서는 7.1.0), ArchUnit 1.4.1 (문서는 1.5.1), structlog 26.1.0, import-linter 2.17. §7 은 Spring Security 7.1.0·embedded Tomcat 11.0.22 를 더했다 |
 | 검증자 | subagent·Claude. 표의 검증자 칸: `verify`(원문 인용), `writer`(자산 작성 중 로컬 실측) |
 | 환경 제약 | 로컬 PostgreSQL·Loki·OTel Collector 가 없다. 저장 코드·LogQL·span export 는 실행하지 않았다 (§6) |
 | 인용 규칙 | 따옴표 안은 원문 문자열이다. 긴 문장은 125자 이하 조각으로 나눠 인용했다 |
@@ -163,8 +163,90 @@ import 검사의 빈틈: logevent 가 돌려준 `*log.Logger` 를 다른 곳에�
 | 499 가 실제 proxy·load balancer 뒤에서 기록되는 방식 | 실행 환경이 없다. nginx 정의와 `httptest` 의 요청 취소만 확인했다 | ⚠️ unverified |
 | OTel span 에 `error.type` 을 5xx 에만 다는 계측 | Collector 가 없다. 규약 문장만 대조했다 | ⚠️ unverified (규약 근거 ✅) |
 | LogQL 쿼리 실행 | Loki 가 없다. 문법은 문서 예시와 대조했다 | ⚠️ unverified |
-| Spring `ProblemDetail` 의 JSON 출력 | 컴파일만 했다. 확장 멤버가 최상위로 나오는 것은 javadoc 문장이 근거다 | ⚠️ unverified (문서 근거 ✅) |
+| Spring `ProblemDetail` 의 JSON 출력 | §7.2 에서 MockMvc 로 실행했다 | ✅ 로컬 실측 (§7.2) |
 | Spring Boot structured logging 출력 | 실행하지 않았다 | ⚠️ unverified (문서 근거 ✅) |
 | OTel log bridge 가 `event` 속성을 `EventName` 으로 옮기는지 | bridge 마다 다르다. skill 은 확인하라고만 적었다 | ⚠️ unverified |
 | sloglint 실행 | skill 은 도입을 권하지 않는다 | ⚠️ unverified |
 | structlog·import-linter 문서 | 문서 사이트가 HTTP 429 로 응답했다. 로컬 실행과 설치된 소스로 대신했다 | ✅ 로컬 실측 |
+
+## 7. 후속 검증 — Gin·Spring·Cursor 자산
+
+위 자산을 merge 한 뒤 같은 날 고친 자산의 근거다. 대상은 `go/go-gin` 의 오류·panic·인증·body 제한 절, `java/spring-patterns` 의 예외 처리 절, Cursor 규칙의 원본 `assets/skills/go/{go-errors,go-gin}`, `architecture/api-design` 의 검증 기준 절이다. 세 자산을 함께 본 독립 리뷰의 지적은 고친 뒤 아래 표에 넣었다.
+
+### 7.1 Gin v1.12.0 — 소스와 scratch module
+
+go-gin 본문의 Go 코드는 §4 의 module 에 `internal/httpapi/gin.go` 를 더해 잘라 왔다. go1.27.4 에서 `go vet ./...`, `go test -race -count=1 ./...` 통과.
+
+| 사실 | 근거 | 상태 |
+|---|---|---|
+| `c.Error(nil)` 은 panic 한다 | `context.go` `Error` | ✅ 로컬 실측 |
+| `Bind`·`BindJSON`(`MustBindWith`)은 실패하면 `AbortWithError` 로 400 과 header 를 먼저 쓴다. 뒤의 middleware 는 body 를 쓸 수 없다 | `context.go`. 실측: body 없는 400 | ✅ 로컬 실측 |
+| `CustomRecoveryWithWriter(nil, h)` 는 Gin 의 로그를 쓰지 않는다. broken pipe·ECONNRESET·`http.ErrAbortHandler` panic 은 `h` 를 부르지 않고 `c.Error` 로 넘기며 panic 을 멈춘다 | `recovery.go` | ✅ 로컬 실측 |
+| 멈춘 `http.ErrAbortHandler` 를 다시 던지지 않으면 응답 도중의 중단이 잘린 body 의 완결된 200 으로 끝난다. 다시 던지면 응답 전이든 도중이든 클라이언트가 읽기 오류를 받는다 | 실측 (`TestAbortHandlerReachesNetHTTP`) | ✅ 로컬 실측 |
+| `httputil.ReverseProxy` 는 header 를 쓴 뒤 upstream body 복사가 실패하면 `http.ErrAbortHandler` 로 panic 한다 | go1.27.4 `net/http/httputil/reverseproxy.go` 609–615 | ✅ 로컬 실측 (소스) |
+| recovery handler 가 `c.Abort()` 를 하지 않으면 middleware 의 panic 뒤에 남은 handler 가 실행된다 | 고의 위반 | ✅ 로컬 실측 |
+| `HandleMethodNotAllowed` 기본값은 false 라 메서드만 틀린 요청도 404 다. true 면 405 와 `Allow` | `gin.go` | ✅ 로컬 실측 |
+| `Use` 는 NoRoute·NoMethod chain 을 다시 만든다 | `gin.go` `Use` | ✅ 로컬 실측 (소스) |
+| `ContextWithFallback` 이 꺼져 있으면(기본) `c.Err()` 은 요청이 취소돼도 nil 이다 | `context.go` | ✅ 로컬 실측 |
+| Context 는 pool 에서 다시 쓰인다. goroutine 에는 `c.Copy()` 나 꺼낸 값을 넘긴다 | `gin.go` `ServeHTTP` | ✅ 로컬 실측 (소스) |
+| `Written()` 은 1xx 도 보낸 것으로 센다. 103 을 보낸 뒤 실패하면 body 없는 200 이 나간다 | 실측 (`TestInformationalCountsAsWritten`) | ✅ 로컬 실측 |
+| `http.MaxBytesReader` 는 서버가 준 원래 writer 를 받을 때만 연결을 닫는다. Gin 의 `c.Writer` 로 감싸면 413 은 같지만, 남은 body 가 256 KiB 보다 적으면 서버가 읽어 버리고 연결을 다시 쓴다 | net/http 문서 "If possible, it tells the ResponseWriter to close the connection after the limit has been reached." · go1.27.4 `server.go` `maxPostHandlerReadBytes = 256 << 10`. 실측: 한도 + 100 KiB 는 연결이 남고 + 300 KiB 는 닫힌다 | ✅ 로컬 실측 |
+| 인증 scheme 은 대소문자를 가리지 않고, scheme 뒤 공백은 하나 이상이다 | RFC 9110 §11.1 "It uses a case-insensitive token to identify the authentication scheme", §11.4 `credentials = auth-scheme [ 1*SP ( token68 / #auth-param ) ]` | ✅ verified |
+| 401 응답은 `WWW-Authenticate` 를 보내야 한다 | RFC 9110 §11.6.1·§15.5.2 | ✅ verified |
+
+고의 위반 22종을 module 사본에 하나씩 넣었다. 21종이 실패했고, 남은 1종은 동등 변이다.
+
+| 고의 위반 | 실패한 테스트 |
+|---|---|
+| `HandleMethodNotAllowed` 끄기 · `NoRoute` 삭제 · route 에 URL 경로 · route 에 method 없음 · title 에 오류 문장 · `ShouldBindJSON` 대신 `BindJSON` · `WWW-Authenticate` 삭제 · verifier 오류를 모두 401 로 (8종) | `TestProblemResponses` |
+| recovery 를 problemErrors 바깥에 · `gin.Recovery()` 로 · panic 뒤 `Abort` 삭제 · 로그에 panic 값 · stack 삭제 (5종) | `TestPanicBecomesProblem` |
+| `Written` 검사 삭제 · `Content-Length` 를 지우지 않음 (2종) | `TestErrorAfterResponseStarted` (`Written` 검사는 `TestInformationalCountsAsWritten` 도) |
+| `ErrAbortHandler` 를 다시 던지지 않음 · 응답 뒤에만 다시 던짐 (2종) | `TestAbortHandlerReachesNetHTTP` |
+| 요청 취소를 보지 않음 | `TestClientGone` |
+| scheme 대소문자 구분 · 공백 하나만 허용 (2종) | `TestSuccessHasNoLog` |
+| 바깥 제한 없이 `c.Writer` 로 `MaxBytesReader` | `TestBodyLimitClosesConnection` |
+| 바깥 제한을 둔 채 안쪽에 `c.Writer` 제한을 더함 | 실패 없음 — 바깥 제한이 먼저 걸려 동작이 같다 (동등 변이) |
+
+### 7.2 Spring Framework 7.0.8 — MockMvc·Security·Tomcat
+
+spring-patterns 본문의 Java 코드는 scratch 소스에서 package·import 만 빼고 그대로 넣었다. MockMvc standalone(Jackson 3.1.5, Hibernate Validator 9.1.0, Logback 1.5.34, OpenJDK 25.0.5.1)에 Spring Security 7.1.0 의 `ExceptionTranslationFilter` 를 붙이고, `Content-Length` 는 embedded Tomcat 11.0.22 에 raw socket 으로 요청했다. §6 의 "Spring `ProblemDetail` 의 JSON 출력" 은 여기서 실측으로 바뀌었다.
+
+| 사실 | 근거 | 상태 |
+|---|---|---|
+| `setProperty` 한 확장 멤버(`code`·`request_id`)는 JSON 최상위에 나온다 | 실측 | ✅ 로컬 실측 |
+| `ProblemDetail` 의 `type` 기본값은 null 이라, 두지 않으면 JSON 에 `type` 이 없다 | 실측 | ✅ 로컬 실측 |
+| `instance` 는 Spring 이 요청 경로로 채운다. 그래서 다섯 멤버 body 는 record 로 쓴다 | 실측 | ✅ 로컬 실측 |
+| `HttpStatus` 문구는 413·422 는 RFC 9110 이름이지만 416 은 `Requested range not satisfiable`, 418 은 `I'm a teapot` 이다. 일반 code·문구는 리터럴 표로 둔다 | 실측 | ✅ 로컬 실측 |
+| `@Order` 가 없으면 먼저 등록된 `ResponseEntityExceptionHandler` advice 가 Spring MVC 예외를 받아 `detail` 에 Spring 의 문장을 쓴다 | 실측: `"detail":"Method 'DELETE' is not supported."` | ✅ 로컬 실측 |
+| `HttpMessageNotReadableException`·`MethodArgumentTypeMismatchException` 은 `ErrorResponse` 가 아니고, 라우트 없음·405·415 예외는 `ErrorResponse` 다 | 실측 | ✅ 로컬 실측 |
+| `ConversionNotSupportedException` 은 `TypeMismatchException` 의 하위 타입이라, 넓은 `TypeMismatchException` 행은 변환기가 없는 서버 버그도 400 으로 만든다 | 실측: 변환기 없는 인자 | ✅ 로컬 실측 |
+| `RestClient` 는 응답 JSON 을 읽지 못하면 `HttpMessageNotReadableException` 을 원인으로 담은 `RestClientException` 을 던진다. Spring MVC 행이 원인까지 보면 의존 서비스 장애가 400 이 된다 | 실측: 깨진 JSON 을 주는 stub 서버 | ✅ 로컬 실측 |
+| `HandlerMethodValidationException` 은 인자 검증 실패면 400, 반환값 검증 실패면 500 이다. 같은 method 에 인자 제약(`@Max` 등)이 있으면 `@Valid @RequestBody` 실패도 이 예외가 된다 | 실측 | ✅ 로컬 실측 |
+| `@ExceptionHandler(Exception.class)` 가 `AccessDeniedException` 을 잡으면 500 이 된다. 다시 던지면 `ExceptionTranslationFilter` 가 로그인 상태는 403, 익명은 인증 진입점(401)으로 보내고 advice 로그는 없다 | 실측 (Spring Security 7.1.0) | ✅ 로컬 실측 |
+| 3xx 를 담은 `ResponseStatusException` 은 problem 응답에 맞지 않는다. 304 는 content 를 가질 수 없다 | RFC 9110 §15.4.5 "A 304 response is terminated by the end of the header section; it cannot contain content or trailers." 실측: 303 → 500 `unclassified` | ✅ 로컬 실측 |
+| Content-Type 을 정한 `ResponseEntity` 라 `Accept: application/xml` 요청의 406 도 problem JSON 이다 | 실측 | ✅ 로컬 실측 |
+| handler 가 둔 `Content-Length` 가 남으면 Tomcat 은 그 길이에서 body 를 자르거나 클라이언트가 나머지를 기다린다. `setHeader(name, null)` 이 지운다 | [Servlet 6.1 `HttpServletResponse.setHeader`](https://jakarta.ee/specifications/servlet/6.1/apidocs/jakarta.servlet/jakarta/servlet/http/HttpServletResponse.html) "Passing `null` as the value removes all headers with the given name." 실측: Tomcat 11.0.22, `Content-Length` 5·4000 | ✅ 로컬 실측 |
+| MockMvc 의 `MockHttpServletResponse` 는 `setHeader(name, null)` 로 header 를 지우지 않는다 | 실측 | ✅ 로컬 실측 |
+| handler 가 없는 404 는 `org.springframework.web.servlet.PageNotFound` logger 에 WARN 을 한 줄 더 남긴다 | 실측 | ✅ 로컬 실측 |
+| `-parameters` 없이 컴파일하면 이름을 적지 않은 `@PathVariable` 이 실패한다 | 실측 | ✅ 로컬 실측 |
+| Spring Boot `spring.mvc.problemdetails.enabled` 는 `@ConditionalOnMissingBean(ResponseEntityExceptionHandler.class)`·`@Order(0)` 인 `ProblemDetailsExceptionHandler`(`@ControllerAdvice`)를 등록한다 | Spring Boot v4.2.0 `WebMvcAutoConfiguration` 소스 | ✅ verified (소스) |
+
+고의 위반 27종이 모두 실패했다. 26종은 MockMvc 검사, `Content-Length` 를 남기는 1종은 Tomcat 검사가 잡았다: `@Order` 삭제 · 원인 사슬 안 보기 · 사슬 순서 우선 · 프레임워크 행이 사슬을 봄 · Security 예외를 다시 던지지 않음 · header 복사 삭제 · committed 검사 삭제 · 이탈·type mismatch·`HandlerMethodValidationException`·프레임워크 행 삭제 · 넓은 `TypeMismatchException` 행 · 400–599 검사 삭제 · 행의 status 무시 · status 문구로 code · 로그에 예외 문장 · 바깥 타입만 로그 · `error_kind` 삭제 · 5xx 고유 code · 4xx 행을 5xx 위로 · `about:blank` type 생략 · title 에 예외 문장 · route 에 URI · route 에 method 없음 · 499 생략 · `nosniff` 삭제 · `Content-Length` 남김.
+
+### 7.3 Cursor 자산·api-design
+
+- `assets/skills/go/{go-errors,go-gin}` 의 Go 블록을 작은 stub 과 함께 Gin v1.12.0 module 로 모아 `go vet`·테스트를 돌렸다. 검증 실패 응답에 검증 문장이 없다. 500 로그에 DB 주소가 없고 `exception_type` 은 `%w` 껍질 아래의 타입이다. handler panic 은 500 이고 stderr 는 비어 있으며 요청 로그(500)와 panic 로그가 남는다. 토큰 없음·틀린 토큰·다른 scheme 은 401 과 `WWW-Authenticate: Bearer`, verifier 장애는 503, `bearer`·공백 두 칸은 200 이다.
+- 고친 동작 5가지를 하나씩 되돌리면 각각 테스트가 실패했다: `gin.Recovery()` 로 교체(stderr 에 panic 문장이 찍힌다), recovery 를 요청 로그 바깥에, 장애를 401 로, scheme 대소문자 구분, 바깥 `%T`.
+- `.cursor/rules` 는 control-plane adapter 로 다시 만들었고 control-plane 테스트 93개가 통과했다.
+- api-design 의 Spring 예시와 그 아래 문단은 7.2 의 하네스로 확인했다.
+
+### 7.4 검증하지 못한 것 (추가)
+
+| 항목 | 이유 | 상태 |
+|---|---|---|
+| Spring Boot 애플리케이션 실행 (auto-configuration 과 advice 순서) | 소스만 대조했다 | ⚠️ unverified (소스 근거 ✅) |
+| Tomcat 에서의 committed 응답·클라이언트 이탈(499) | Tomcat 에서는 `Content-Length` 만 실행했다. 나머지는 MockMvc 다 | ⚠️ unverified |
+| Jetty·Undertow 의 `setHeader(name, null)` | Tomcat 만 실행했다 | ⚠️ unverified (Servlet 6.1 문서 근거 ✅) |
+| Gin `sonic`·`go_json` build tag 에서의 `MaxBytesError` | tag 로 빌드하지 않았다. skill 은 Gin 소스 주석을 근거로 적었다 | ⚠️ unverified |
+| HTTP/2 에서의 body 한도·연결 처리 | HTTP/1.1 로만 실행했다 | ⚠️ unverified |
+| Go 언어 rule(`.claude/rules/lang/go.md`)의 감싸기·로그 예시 줄 | 짧은 예시라 실행하지 않았다. 문서 게이트만 통과했다 | ⚠️ unverified |
