@@ -61,34 +61,36 @@ src/main/java/com/example/
 | Testing | JUnit, Mockito | + Testcontainers |
 
 ## Skills (상세 패턴)
-- `/spring-data` - JPA, QueryDSL 패턴 및 조합
-- `/spring-cache` - Redis 캐싱 전략
-- `/spring-security` - Security 기본 설정, Method Security
-- `/spring-oauth2` - OAuth2, JWT 토큰 발급/검증
-- `/spring-testing` - JUnit, Mockito 단위 테스트
-- `/spring-testcontainers` - Testcontainers, REST Assured 통합 테스트
-- `/concurrency-spring` - 동시성 문제 해결 (락킹, 데드락 방지)
-- `/distributed-lock` - MSA 분산 락 (Redis, Redisson)
-- `/observability` - 로깅 기본, 메트릭 (RED Method)
-- `/observability-otel` - OpenTelemetry 설정 및 Collector
-- `/monitoring-grafana` - Grafana 대시보드, 알림, RBAC
-- `/monitoring-metrics` - Prometheus 스케일링, Thanos/VictoriaMetrics
-- `/monitoring-logs` - Fluent Bit, Loki, 로그 필터링
-- `/monitoring-troubleshoot` - 알림 대응, 트러블슈팅
-- `/logging-compliance` - 결제/개인정보 법적 로그 (PCI-DSS, 전자금융거래법)
-- `/logging-security` - 봇/매크로 탐지, 보안 감사 로그
-- `/logging-loki` - Loki + LogQL 검색/분석 (개발팀/보안팀용)
-- `/logging-elk` - ELK Stack 검색/분석 (Elasticsearch, Kibana)
-- `/api-design` - REST API 설계, 에러 처리 (RFC 9457)
-- `/docker` - Dockerfile 최적화, 멀티스테이지 빌드
-- `/database` - 인덱스, N+1 해결, 쿼리 최적화
-- `/database-migration` - Flyway, Liquibase, 스키마 변경
+아래 skill 과 Commands 의 command 는 plugin 으로 설치했을 때의 호출명이다. 필요한 plugin: `java`·`architecture`·`observability`·`infra`·`dx` (`/plugin install java@ress` 처럼 설치). 프로젝트에 복사해 쓰면 접두사 없이 부른다(`/spring-testing`).
+
+- `/java:spring-data` - JPA, QueryDSL 패턴 및 조합
+- `/java:spring-cache` - Redis 캐싱 전략
+- `/java:spring-security` - Security 기본 설정, Method Security
+- `/java:spring-oauth2` - OAuth2, JWT 토큰 발급/검증
+- `/java:spring-testing` - JUnit, Mockito 단위 테스트
+- `/java:spring-testcontainers` - Testcontainers, REST Assured 통합 테스트
+- `/java:concurrency-spring` - 동시성 문제 해결 (락킹, 데드락 방지)
+- `/architecture:distributed-lock` - MSA 분산 락 (Redis, Redisson)
+- `/observability:observability` - 로깅 기본, 메트릭 (RED Method)
+- `/observability:observability-otel` - OpenTelemetry 설정 및 Collector
+- `/observability:monitoring-grafana` - Grafana 대시보드, 알림, RBAC
+- `/observability:monitoring-metrics` - Prometheus 스케일링, Thanos/VictoriaMetrics
+- `/observability:monitoring-logs` - Fluent Bit, Loki, 로그 필터링
+- `/observability:monitoring-troubleshoot` - 알림 대응, 트러블슈팅
+- `/observability:logging-compliance` - 결제/개인정보 법적 로그 (PCI-DSS, 전자금융거래법)
+- `/observability:logging-security` - 봇/매크로 탐지, 보안 감사 로그
+- `/observability:logging-loki` - Loki + LogQL 검색/분석 (개발팀/보안팀용)
+- `/observability:logging-elk` - ELK Stack 검색/분석 (Elasticsearch, Kibana)
+- `/architecture:api-design` - REST API 설계, 에러 처리 (RFC 9457)
+- `/infra:docker` - Dockerfile 최적화, 멀티스테이지 빌드
+- `/infra:database` - 인덱스, N+1 해결, 쿼리 최적화
+- `/infra:database-migration` - Flyway, Liquibase, 스키마 변경
 
 ## Commands
-- `/backend review` - Code review
-- `/backend test-gen` - Generate tests
-- `/backend api-doc` - Add OpenAPI annotations
-- `/backend refactor` - Code quality improvements
+- `/dx:backend-review` - Code review
+- `/dx:backend-test-gen` - Generate tests
+- `/dx:backend-api-doc` - Add OpenAPI annotations
+- `/dx:backend-refactor` - Code quality improvements
 
 ---
 *Applies with global CLAUDE.md settings*
