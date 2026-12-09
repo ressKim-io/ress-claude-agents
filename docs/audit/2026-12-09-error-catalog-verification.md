@@ -269,3 +269,20 @@ spring-patterns 본문의 Java 코드는 scratch 소스에서 package·import �
 | `@MockitoSpyBean` 은 stub 한 메서드만 바꾸고 나머지는 실제 메서드를 부른다 | 실측 | ✅ 로컬 실측 |
 | 감쌀 bean 이 없으면 `@MockitoSpyBean` 은 context 를 띄우지 못한다. `@SpyBean` 은 새로 만들었다 | 실측: "Unable to select a bean to wrap: there are no beans of type". spring-boot-test 3.4.0 `SpyBean` javadoc "If no existing bean is defined a new one will be added." | ✅ 로컬 실측 |
 | mock 구성이 같은 test class 는 cache 된 context 를 같이 쓰고, mock 을 하나 더한 class 는 context 를 새로 만든다 | 실측: 세 class 의 `ApplicationContext` 동일성 | ✅ 로컬 실측 |
+
+### 8.2 Gin proxy 신뢰·request ID·`-trimpath` — Go 자산
+
+대상은 `go/go-gin` 의 Router 절, `go/go-error-handling` 의 request ID 코드, `go/go-performance` 의 rate limit 설명, `go/go-microservice`·`infra/docker` 의 빌드 줄, Cursor 규칙의 원본 `assets/skills/go/{go-gin,go-microservice}` 다. §7.1 의 module 에 `newEngine` 과 `TestClientIPTrustsOnlyConfiguredProxies` 를 더했다. Cursor 판 `SetupRouter` 는 stub 과 함께 별도 module 에 두었다. 같은 module 에 두면 skill 의 sentinel·로그 guard 테스트가 그 package 까지 검사하기 때문이다. go1.27.4 에서 두 module 과 §4 의 net/http module 모두 `go vet ./...`, `go test -race -count=1 ./...` 를 통과했다.
+
+| 사실 | 근거 | 상태 |
+|---|---|---|
+| `gin.New()` 는 모든 주소를 proxy 로 믿는다. 그래서 `c.ClientIP()` 는 클라이언트가 보낸 `X-Forwarded-For` 의 맨 왼쪽 값, 없으면 `X-Real-IP` 다 | Gin v1.12.0 `gin.go` `defaultTrustedCIDRs`·`RemoteIPHeaders: []string{"X-Forwarded-For", "X-Real-IP"}`, `context.go` `ClientIP`. 실측 | ✅ 로컬 실측 |
+| `SetTrustedProxies(nil)` 이면 header 를 읽지 않고 연결 주소를 쓴다 | 실측 | ✅ 로컬 실측 |
+| CIDR 을 주면 그 주소에서 온 요청만 header 를 오른쪽부터 읽어 처음 나오는 믿지 않는 주소를 쓴다. 앞단이 덧붙이지 않고 넘긴 `X-Forwarded-For` 는 클라이언트가 보낸 값 그대로다 | `gin.go` `validateHeader`. 실측 | ✅ 로컬 실측 |
+| `RemoteIPHeaders` 를 `X-Forwarded-For` 하나로 두면 proxy 를 거쳐 온 `X-Real-IP` 를 읽지 않는다 | 실측 | ✅ 로컬 실측 |
+| `TrustedPlatform` 의 header 는 연결 주소와 상관없이 믿는다. 잘못된 CIDR 은 `SetTrustedProxies` 오류다 | 실측 | ✅ 로컬 실측 |
+| 모든 proxy 를 믿는다는 경고는 `Run*` 함수의 `debugPrint` 에만 있다. `http.Server` 로 띄우면 나오지 않는다 | `gin.go` `Run`·`RunTLS`·`RunUnix`·`RunFd`·`RunQUIC`·`RunListener` | ✅ verified (소스) |
+| net/http 판 `withRequestID` 가 만든 ID 는 `X-Request-ID` header·problem body·실패 로그에서 같다 | 실측 | ✅ 로컬 실측 |
+| `-ldflags="-s -w"` 만 준 binary 도 `debug.Stack()` 에 빌드한 machine 의 절대 경로(Go 설치 경로와 소스 checkout)를 남긴다. `-trimpath` 를 더하면 `runtime/debug/stack.go:26`·`example.com/shop/cmd/stackpath/main.go:11` 만 남는다 | `go help build` "remove all file system paths from the resulting executable". 실측: 같은 program 을 세 방식으로 빌드 | ✅ 로컬 실측 |
+
+고의 위반 4종이 모두 실패했다. skill 의 `newEngine` 에서 `SetTrustedProxies` 를 빼면 `nil`·CIDR·잘못된 CIDR 단언이, `RemoteIPHeaders` 를 빼면 `X-Real-IP` 단언이 실패한다. Cursor 판 `SetupRouter` 에서 같은 두 줄을 빼도 각각 실패한다. go-gin 이 적은 고의 위반 수는 §7.1 의 22종에 skill 쪽 2종을 더한 24종이다.

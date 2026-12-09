@@ -105,8 +105,14 @@ func exceptionType(err error) string {
 
 ```go
 // internal/handler/router.go
-func SetupRouter(h *UserHandler, logger *slog.Logger) *gin.Engine {
+// trustedProxies 는 앞단 proxy(load balancer 등)의 IP·CIDR 이다. 앞단이 없으면 nil 이다
+func SetupRouter(h *UserHandler, logger *slog.Logger, trustedProxies []string) (*gin.Engine, error) {
     r := gin.New()
+    // 기본값은 모든 주소를 proxy 로 믿어 c.ClientIP() 가 클라이언트가 보낸 X-Forwarded-For·X-Real-IP 를 그대로 쓴다
+    if err := r.SetTrustedProxies(trustedProxies); err != nil {
+        return nil, fmt.Errorf("trusted proxies: %w", err)
+    }
+    r.RemoteIPHeaders = []string{"X-Forwarded-For"} // 앞단이 연결 주소를 덧붙이는 header 하나만 본다
     // 요청 로그가 바깥이라 panic 으로 끝난 요청도 500 으로 남는다. gin.Recovery() 는 panic 문장을,
     // 끊긴 연결이면 Cookie 가 든 요청 header 까지 stderr 에 쓰므로 writer 없이 타입만 남긴다
     r.Use(LoggingMiddleware(logger), gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, rec any) {
@@ -125,7 +131,7 @@ func SetupRouter(h *UserHandler, logger *slog.Logger) *gin.Engine {
         }
     }
 
-    return r
+    return r, nil
 }
 ```
 
