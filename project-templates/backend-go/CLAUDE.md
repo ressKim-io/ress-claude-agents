@@ -46,32 +46,34 @@ pkg/                     # Public libraries
 | MSA에서 로컬 락 | 분산 락 (Redis) | Race condition |
 
 ## Skills Reference
-- `/go-database` - DB 라이브러리 선택 (pgx, sqlc, sqlx) 및 커넥션 풀 설정
-- `/go-errors` - Error handling patterns
-- `/go-gin` - Gin framework patterns
-- `/go-testing` - Testing patterns
-- `/concurrency-go` - 동시성 패턴 (Mutex, Channel, Worker Pool)
-- `/distributed-lock` - MSA 분산 락 (Redis)
-- `/observability` - 로깅 + OpenTelemetry + 메트릭
-- `/observability-otel` - OpenTelemetry SDK 및 Collector 설정
-- `/monitoring-grafana` - Grafana 대시보드, 알림, RBAC
-- `/monitoring-metrics` - Prometheus 스케일링, Thanos/VictoriaMetrics
-- `/monitoring-logs` - Fluent Bit, Loki, 로그 필터링
-- `/monitoring-troubleshoot` - 알림 대응, 트러블슈팅
-- `/logging-compliance` - 결제/개인정보 법적 로그 (PCI-DSS, 전자금융거래법)
-- `/logging-security` - 봇/매크로 탐지, 보안 감사 로그
-- `/logging-loki` - Loki + LogQL 검색/분석 (개발팀/보안팀용)
-- `/logging-elk` - ELK Stack 검색/분석 (Elasticsearch, Kibana)
-- `/api-design` - REST API 설계, 에러 처리 (RFC 9457)
-- `/docker` - Dockerfile 최적화, 멀티스테이지 빌드
-- `/database` - 인덱스, N+1 해결, 쿼리 최적화
-- `/database-migration` - Flyway, golang-migrate, 스키마 변경
+아래 skill 과 Commands 의 command 는 plugin 으로 설치했을 때의 호출명이다. 필요한 plugin: `go`·`architecture`·`observability`·`infra` (`/plugin install go@ress` 처럼 설치). 프로젝트에 복사해 쓰면 접두사 없이 부른다(`/go-testing`).
+
+- `/go:go-database` - DB 라이브러리 선택 (pgx, sqlc, sqlx) 및 커넥션 풀 설정
+- `/go:go-error-handling` - Error handling patterns
+- `/go:go-gin` - Gin framework patterns
+- `/go:go-testing` - Testing patterns
+- `/go:concurrency-go` - 동시성 패턴 (Mutex, Channel, Worker Pool)
+- `/architecture:distributed-lock` - MSA 분산 락 (Redis)
+- `/observability:observability` - 로깅 + OpenTelemetry + 메트릭
+- `/observability:observability-otel` - OpenTelemetry SDK 및 Collector 설정
+- `/observability:monitoring-grafana` - Grafana 대시보드, 알림, RBAC
+- `/observability:monitoring-metrics` - Prometheus 스케일링, Thanos/VictoriaMetrics
+- `/observability:monitoring-logs` - Fluent Bit, Loki, 로그 필터링
+- `/observability:monitoring-troubleshoot` - 알림 대응, 트러블슈팅
+- `/observability:logging-compliance` - 결제/개인정보 법적 로그 (PCI-DSS, 전자금융거래법)
+- `/observability:logging-security` - 봇/매크로 탐지, 보안 감사 로그
+- `/observability:logging-loki` - Loki + LogQL 검색/분석 (개발팀/보안팀용)
+- `/observability:logging-elk` - ELK Stack 검색/분석 (Elasticsearch, Kibana)
+- `/architecture:api-design` - REST API 설계, 에러 처리 (RFC 9457)
+- `/infra:docker` - Dockerfile 최적화, 멀티스테이지 빌드
+- `/infra:database` - 인덱스, N+1 해결, 쿼리 최적화
+- `/infra:database-migration` - Flyway, golang-migrate, 스키마 변경
 
 ## Commands
-- `/review` - Code review
-- `/test-gen` - Generate table-driven tests
-- `/lint` - Run golangci-lint with fixes
-- `/refactor` - Code quality improvements
+- `/go:review` - Code review
+- `/go:test-gen` - Generate table-driven tests
+- `/go:lint` - Run golangci-lint with fixes
+- `/go:refactor` - Code quality improvements
 
 ---
 *Applies with global CLAUDE.md settings*

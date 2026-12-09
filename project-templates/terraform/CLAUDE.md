@@ -51,14 +51,16 @@ global/{iam,dns}/        # Global resources
 | No state locking | Use DynamoDB | Check backend.tf |
 
 ## Skills Reference
-- `/terraform-modules` - Module development patterns
-- `/terraform-security` - Security best practices
+아래 skill 과 Commands 의 command 는 plugin 으로 설치했을 때의 호출명이다. 필요한 plugin: `infra` (`/plugin install infra@ress` 처럼 설치). 프로젝트에 복사해 쓰면 접두사 없이 부른다(`/terraform-modules`).
+
+- `/infra:terraform-modules` - Module development patterns
+- `/infra:terraform-security` - Security best practices
 
 ## Commands
-- `/plan-review` - Analyze terraform plan
-- `/security` - tfsec security scan
-- `/module-gen` - Generate module scaffold
-- `/validate` - Best practice validation
+- `/infra:terraform-plan-review` - Analyze terraform plan
+- `/infra:terraform-security-check` - tfsec security scan
+- `/infra:terraform-module-gen` - Generate module scaffold
+- `/infra:terraform-validate` - Best practice validation
 
 ---
 *Applies with global CLAUDE.md settings*
