@@ -302,7 +302,7 @@ app:
 ```
 무엇을 테스트할까?
     │
-    ├─ Controller (HTTP) ──────> @WebMvcTest + MockMvc + @MockBean
+    ├─ Controller (HTTP) ──────> @WebMvcTest + MockMvc + @MockitoBean
     │
     ├─ Service (비즈니스) ─────> 순수 단위 테스트 (Mockito)
     │
@@ -318,7 +318,7 @@ app:
 @WebMvcTest(OrderController.class)
 class OrderControllerTest {
     @Autowired MockMvc mockMvc;
-    @MockBean OrderService orderService;
+    @MockitoBean OrderService orderService;
 
     @Test
     void 주문_생성_성공() throws Exception {
@@ -349,15 +349,17 @@ class OrderRepositoryTest {
 }
 ```
 
-### @MockBean vs @SpyBean
+### @MockitoBean vs @MockitoSpyBean
 
 | 어노테이션 | 용도 | 동작 |
 |-----------|------|------|
-| `@MockBean` | 완전 대체 | 모든 메서드 stub 필요, 기본 null/0 반환 |
-| `@SpyBean` | 부분 대체 | 실제 동작 유지 + 특정 메서드만 오버라이드 |
+| `@MockitoBean` | 완전 대체 | stub 하지 않은 메서드는 빈 값(null·0·false·빈 collection·`Optional.empty()`)을 돌려준다 |
+| `@MockitoSpyBean` | 부분 대체 | 실제 bean 을 감싸 특정 메서드만 오버라이드. 감쌀 bean 이 없으면 context 가 실패한다 |
+
+두 annotation 은 `org.springframework.test.context.bean.override.mockito` 에 있고 Spring Framework 6.2(Spring Boot 3.4)부터 쓸 수 있다. Spring Boot 의 `@MockBean`·`@SpyBean` 은 3.4 에서 deprecated, 4.0 에서 삭제됐다. `@SpyBean` 은 bean 이 없으면 새로 만들었다.
 
 ```java
-@SpyBean PaymentService paymentService;
+@MockitoSpyBean PaymentService paymentService; // context 에 PaymentService bean 이 있어야 한다 (@SpringBootTest 등)
 
 @Test
 void 결제_실패_시_롤백() {

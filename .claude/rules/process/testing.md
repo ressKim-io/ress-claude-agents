@@ -148,4 +148,4 @@ public class UserFixture {
 ```
 
 Mock은 행위 검증이 필요할 때만 사용하라. 단순 데이터 반환이 목적이면 Stub을 사용하라.
-`@MockBean` 남용은 Spring 컨텍스트 재생성을 유발하므로 최소화하라.
+`@MockitoBean`(Spring Boot 3.3 이하는 `@MockBean`) 남용은 Spring 컨텍스트 재생성을 유발하므로 최소화하라. mock 구성이 다른 test class 마다 context 를 새로 띄운다.

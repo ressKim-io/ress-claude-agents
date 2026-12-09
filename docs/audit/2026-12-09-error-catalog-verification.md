@@ -250,3 +250,22 @@ spring-patterns 본문의 Java 코드는 scratch 소스에서 package·import �
 | Gin `sonic`·`go_json` build tag 에서의 `MaxBytesError` | tag 로 빌드하지 않았다. skill 은 Gin 소스 주석을 근거로 적었다 | ⚠️ unverified |
 | HTTP/2 에서의 body 한도·연결 처리 | HTTP/1.1 로만 실행했다 | ⚠️ unverified |
 | Go 언어 rule(`.claude/rules/lang/go.md`)의 감싸기·로그 예시 줄 | 짧은 예시라 실행하지 않았다. 문서 게이트만 통과했다 | ⚠️ unverified |
+
+## 8. 후속 정리 — 같은 날의 후속 후보
+
+§7 까지 쓰며 찾은 후속 후보를 PR 하나에 한 묶음씩 고친 근거다. 절은 merge 한 순서로 붙였다.
+
+### 8.1 `@MockitoBean` — Spring Boot 4 에서 컴파일되는 test 예시
+
+대상은 `java/spring-patterns`·`java/spring-testing` 의 test 예시, `.claude/rules/lang/spring.md`·`.claude/rules/process/testing.md`, `dx/backend-test-gen` command 다. spring-patterns 의 `@WebMvcTest`·spy 예시를 Spring Boot 4.1.0(Spring Framework 7.0.8, Mockito 5.23.0, JUnit Jupiter 6.0.3) test class 로 옮겨 JUnit Platform launcher 로 실행했다.
+
+| 사실 | 근거 | 상태 |
+|---|---|---|
+| Spring Boot 의 `@MockBean`·`@SpyBean` 은 3.4.0 에서 삭제 예정으로 deprecated 됐다 | spring-boot-test 3.4.0 소스 `@Deprecated(since = "3.4.0", forRemoval = true)` | ✅ verified (소스) |
+| Spring Boot 4.0.0·4.1.0 의 spring-boot-test 에는 둘 다 없다 | 두 jar 의 `org/springframework/boot/test/mock/mockito/` 목록 | ✅ verified (jar) |
+| `@MockitoBean`·`@MockitoSpyBean` 은 Spring Framework 6.2 에 생겼다 | spring-test 6.2.0 소스 `@since 6.2`. 6.1.0 jar 에는 없다 | ✅ verified (소스) |
+| `@WebMvcTest` 에서 `@MockitoBean` 으로 바꾼 service 의 stub 이 MockMvc 응답에 나온다 | 실측 | ✅ 로컬 실측 |
+| stub 하지 않은 메서드는 빈 값을 돌려준다: `String` null, `int`·`Integer` 0, `boolean` false, `List` 빈 목록, `Optional` empty | 실측: Mockito 5.23.0 `mock()` | ✅ 로컬 실측 |
+| `@MockitoSpyBean` 은 stub 한 메서드만 바꾸고 나머지는 실제 메서드를 부른다 | 실측 | ✅ 로컬 실측 |
+| 감쌀 bean 이 없으면 `@MockitoSpyBean` 은 context 를 띄우지 못한다. `@SpyBean` 은 새로 만들었다 | 실측: "Unable to select a bean to wrap: there are no beans of type". spring-boot-test 3.4.0 `SpyBean` javadoc "If no existing bean is defined a new one will be added." | ✅ 로컬 실측 |
+| mock 구성이 같은 test class 는 cache 된 context 를 같이 쓰고, mock 을 하나 더한 class 는 context 를 새로 만든다 | 실측: 세 class 의 `ApplicationContext` 동일성 | ✅ 로컬 실측 |
