@@ -145,7 +145,8 @@ public ResponseEntity<ErrorResponse> handle(Exception e) throws Exception {
     if (e instanceof AccessDeniedException || e instanceof AuthenticationException) {
         throw e;  // 여기서 잡으면 403·401 이 500 이 된다
     }
-    log.error("Unhandled exception: type={}", e.getClass().getName());  // 문장·stack 에는 SQL·요청 값이 섞인다
+    log.atWarn().setMessage("request failed")  // 문장·stack 에는 SQL·요청 값이 섞인다. 고정 문구와 타입만
+        .addKeyValue("event", "http.request.failed").addKeyValue("exception_type", e.getClass().getName()).log();
     return ResponseEntity.status(500).body(new ErrorResponse("Internal server error"));
 }
 // status·code 표, 원인 사슬, 실패 로그, advice 밖의 401·403 은 spring-error-handling
