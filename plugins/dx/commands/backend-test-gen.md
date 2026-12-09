@@ -30,7 +30,7 @@ description: "JUnit 테스트 코드를 생성합니다"
 @WebMvcTest(UserController.class)
 class UserControllerTest {
     @Autowired MockMvc mockMvc;
-    @MockBean UserService userService;
+    @MockitoBean UserService userService;
 
     @Test
     void should_returnUser_when_validId() { }
@@ -76,7 +76,7 @@ class UserRepositoryTest {
 
 | 증상 | 원인 | 해결 |
 |------|------|------|
-| `@WebMvcTest` 빈 주입 실패 | 필요한 Bean 미등록 | `@MockBean`으로 의존성 모킹 추가 |
+| `@WebMvcTest` 빈 주입 실패 | 필요한 Bean 미등록 | `@MockitoBean`으로 의존성 모킹 추가 |
 | `@DataJpaTest` 트랜잭션 롤백 안됨 | 테스트 설정 문제 | `@Transactional` 명시 또는 `@Rollback(true)` 추가 |
 | MockMvc 응답 인코딩 깨짐 | charset 설정 누락 | `MockMvc` 생성 시 `characterEncoding("UTF-8")` 설정 |
 | `@InjectMocks` null 반환 | `@ExtendWith(MockitoExtension.class)` 누락 | 클래스에 어노테이션 추가 |
