@@ -56,7 +56,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /app/server ./cmd/api
+    go build -trimpath -ldflags="-w -s" -o /app/server ./cmd/api
 
 # scratch = 0MB 베이스 (보안 최우선)
 FROM scratch
@@ -75,6 +75,7 @@ ENTRYPOINT ["/server"]
 |------|------|
 | `CGO_ENABLED=0` | 순수 Go (C 라이브러리 불필요) |
 | `-ldflags="-w -s"` | 디버그 정보 제거 (30% 감소) |
+| `-trimpath` | binary 의 파일 경로를 module 경로로 바꾼다. 없으면 panic stack 에 빌드 machine 의 절대 경로가 남는다 (`-w -s` 로도 남는다) |
 
 ### 베이스 이미지 비교
 
@@ -368,6 +369,7 @@ docker buildx build \
 ### Go 특화
 - [ ] `CGO_ENABLED=0`
 - [ ] `-ldflags="-w -s"`
+- [ ] `-trimpath`
 - [ ] scratch/distroless 사용
 
 ### Java 특화

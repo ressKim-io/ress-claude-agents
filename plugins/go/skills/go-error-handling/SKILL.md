@@ -209,7 +209,32 @@ func (a *API) fail(w *trackingWriter, r *http.Request, err error) {
 
 - `problem` 은 `type`·`title`·`status`·`code`·`request_id` 다섯 필드의 구조체다. `code`·`request_id` 는 RFC 9457 확장 멤버다.
 - `trackingWriter` 는 handler 가 보낸 status 를 기억한다(1xx 는 빼고). `FlushError`·`Hijack` 은 보낸 것을 기록한 뒤 원래 writer 로 넘긴다. `Unwrap` 만 두면 `http.NewResponseController` 가 이 writer 를 건너뛰어, Flush 로 200 이 나간 뒤에도 JSON 을 덧붙인다(실측). `w.(http.Flusher)` 같은 type assertion 은 false 이므로 handler 는 `ResponseController` 를 쓴다.
-- route 는 `r.Pattern`(Go 1.23+, 맞은 `ServeMux` 패턴)이다. request ID 는 `crypto/rand.Text()`(Go 1.24+)로 만들고 `X-Request-ID` header·body·로그에 같은 값을 쓴다.
+- route 는 `r.Pattern`(Go 1.23+, 맞은 `ServeMux` 패턴)이다. request ID 는 가장 바깥 middleware 가 `crypto/rand.Text()`(Go 1.24+)로 만들고 `X-Request-ID` header·body·로그에 같은 값을 쓴다:
+
+```go
+type requestIDKey struct{}
+
+// withRequestID 는 응답 body·header·로그가 함께 쓰는 ID 를 요청마다 만든다.
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := rand.Text()
+		w.Header().Set("X-Request-ID", id)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+	})
+}
+
+func requestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return id
+}
+
+// Routes 는 handler 를 연결한다. 맞는 라우트가 없으면 ServeMux 가 text/plain 404·405 로 직접 답한다.
+func (a *API) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST /orders", a.handle(a.createOrder))
+	return withRequestID(mux)
+}
+```
 
 | | 오류가 경계로 오는 길 | 응답을 이미 보냈는지 | 프레임워크 자체 오류 |
 |---|---|---|---|
@@ -303,7 +328,7 @@ func standardWrapper(e error) bool {
 
 - `Logger` 는 `*slog.Logger` 하나를 감싼 구조체다. 필수 필드는 메서드 인자라 빠뜨리면 컴파일되지 않는다. key 는 상수(`keyEvent = "event"`, `keyExceptionType = "exception_type"` 등)이고 문구는 고정이다.
 - `exceptionTypes` 는 `fmt.Errorf("%w: find: %w", sentinel, dialErr)` 에 `*errors.errorString,*net.OpError` 를, `*order.ValidationError` 를 감싼 오류에 `*order.ValidationError` 를 돌려준다. OTel 도 `exception.type`·`error.type` 에서 wrapper 가 분류에 쓸모없으면 안쪽 타입을 쓸 수 있다고 하고, "in Go, errors created with `fmt.Errorf` using `%w` MAY be unwrapped" 라고 예를 든다.
-- `http.Server{ErrorLog: lg.ServerErrorLog()}` 로 net/http 의 기록에도 이벤트 이름을 단다(`slog.NewLogLogger(handler.WithAttrs(event), slog.LevelError)`). handler 가 panic 하면 net/http 가 recover 해 "logs a stack trace to the server error log" 하고 연결을 닫는다(HTTP/2 는 stream 을 끊는다). 이 기록은 `http.server.error` 이벤트로만 남으므로 그 건수에도 알림을 건다. 업무 실패에 panic 을 쓰지 않는다.
+- `http.Server{ErrorLog: lg.ServerErrorLog()}` 로 net/http 의 기록에도 이벤트 이름을 단다(`slog.NewLogLogger(handler.WithAttrs(event), slog.LevelError)`). handler 가 panic 하면 net/http 가 recover 해 "logs a stack trace to the server error log" 하고 연결을 닫는다(HTTP/2 는 stream 을 끊는다). stack 의 파일 경로는 빌드한 machine 의 절대 경로라 배포 binary 는 `go build -trimpath` 로 만든다(실측: module 경로만 남는다). 이 기록은 `http.server.error` 이벤트로만 남으므로 그 건수에도 알림을 건다. 업무 실패에 panic 을 쓰지 않는다.
 - `ServerStopped` 는 오류 문장을 남기는 유일한 이벤트다. 요청 값이 아니라 설정·OS 에서 온 오류(`bind: address already in use`)다.
 - golangci-lint 를 쓰면 sloglint 의 `static-msg`·`no-raw-keys`·`key-naming-case: snake` 로 문구·key 규칙을 보탤 수 있다. 도구 도입은 따로 정한다.
 

@@ -125,6 +125,8 @@ func RateLimitMiddleware(rl *RateLimiter) gin.HandlerFunc {
 }
 ```
 
+- `c.ClientIP()` 는 engine 의 `SetTrustedProxies`·`RemoteIPHeaders` 를 따른다. 설정하지 않으면(기본: 모든 proxy 를 믿는다) 클라이언트가 보낸 `X-Forwarded-For`·`X-Real-IP` 가 key 가 되어, 값을 바꿔 가며 한도를 피한다. 설정은 [go-gin](../go-gin/SKILL.md) 의 Router 절.
+
 ### Circuit Breaker
 
 ```go
