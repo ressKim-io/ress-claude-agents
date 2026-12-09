@@ -116,7 +116,7 @@ class UserControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     @Autowired
@@ -143,6 +143,8 @@ class UserControllerTest {
     }
 }
 ```
+
+`@MockitoBean`(Spring Boot 3.3 이하는 `@MockBean`)은 bean 을 mock 으로 바꾼다. 일부 메서드만 바꾸는 `@MockitoSpyBean` 과의 차이는 [spring-patterns](../spring-patterns/SKILL.md) 의 "@MockitoBean vs @MockitoSpyBean" 절에 있다.
 
 ---
 
