@@ -58,7 +58,8 @@
 | 카테고리 | 스킬 | 핵심 내용 |
 |---------|------|----------|
 | 기본 | `/java:effective-java` | Record, Builder, DI, 불변 객체, Modern Java |
-| 기본 | `/java:spring-patterns` | @Transactional, DTO/Entity, 예외 전략, 계층 구조 |
+| 기본 | `/java:spring-patterns` | @Transactional, DTO/Entity, 계층 구조 |
+| 기본 | `/java:spring-error-handling` | 예외 → RFC 9457 응답과 실패 로그 한 줄 |
 | 데이터 | `/java:spring-data` | JPA, QueryDSL 패턴 |
 | 데이터 | `/java:spring-jooq` | jOOQ DSL, 코드 생성, Keyset Pagination |
 | 캐싱 | `/java:spring-cache` | Redis 캐싱 전략 |

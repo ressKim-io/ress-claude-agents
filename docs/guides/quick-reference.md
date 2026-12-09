@@ -54,7 +54,7 @@ Know these before you start.
 
 ```
 New Spring project:
-  /java:spring-patterns → /java:effective-java → /java:spring-security → /java:spring-testing
+  /java:spring-patterns → /java:spring-error-handling → /java:effective-java → /java:spring-security → /java:spring-testing
 
 Spring performance optimization:
   /java:jvm-performance → /java:concurrency-spring → /java:spring-cache → /java:spring-jooq

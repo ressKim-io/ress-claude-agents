@@ -321,7 +321,7 @@ async fn check_duplicate_nickname(users: &Users, nickname: &str) -> Result<(), S
 - [rust-crdt-sync](../rust-crdt-sync/SKILL.md) — WebSocket 협업 편집 엔진
 - [rust-geo-track](../rust-geo-track/SKILL.md) — GPS 구간 통과 판정·부정 기록 탐지 core
 - [rust-og-image-render](../rust-og-image-render/SKILL.md) — OG 미리보기 이미지 렌더 서버
-- `/java:spring-patterns` — 대응 전 Spring 쪽 계층·트랜잭션·예외 규칙
+- `/java:spring-patterns` — 대응 전 Spring 쪽 계층·트랜잭션 규칙 · `/java:spring-error-handling` — 예외 규칙
 - `/dx:clean-code` — Composed Method·SLAP·Guard Clause 원칙 (언어 공통)
 - `/architecture:hexagonal-clean-architecture` — Ports & Adapters 개념
 

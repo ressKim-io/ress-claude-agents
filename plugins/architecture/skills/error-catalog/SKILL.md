@@ -202,7 +202,7 @@ class 는 status 로 정해지므로 표에 따로 적지 않는다. OTel HTTP s
 
 - [api-design](../api-design/SKILL.md) — RFC 9457 body 와 code 확장 멤버 · [hexagonal-clean-architecture](../hexagonal-clean-architecture/SKILL.md) — 도메인이 전송 계층을 모르는 구조 · [grpc](../grpc/SKILL.md) — gRPC status
 - `/go:go-error-handling` — Go 구현: sentinel, `errors.Is` 로 도는 표, slog 이벤트 패키지, 테스트 코드
-- `/observability:logging-application-convention` — 로그 이벤트 카탈로그 · `/java:spring-patterns` — `@RestControllerAdvice` · `/rust:rust-error-handling` — axum `IntoResponse` 경계 · `/dx:negative-path-coverage` — 실패 경로 테스트 목록
+- `/observability:logging-application-convention` — 로그 이벤트 카탈로그 · `/java:spring-error-handling` — `@RestControllerAdvice` · `/rust:rust-error-handling` — axum `IntoResponse` 경계 · `/dx:negative-path-coverage` — 실패 경로 테스트 목록
 
 ## Sources / Verified
 
