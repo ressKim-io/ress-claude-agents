@@ -42,7 +42,7 @@ Gin 패턴 선택
     │
     ├─ 라우팅 ────────> gin.New() + Group() 기반 구조화
     │
-    ├─ 미들웨어 ──────> Recovery, Logging, Auth 순서
+    ├─ 미들웨어 ──────> Logging → Recovery → Auth (바깥부터)
     │
     └─ 요청 바인딩 ───> ShouldBindJSON + validator tags
 ```
@@ -55,10 +55,10 @@ Gin 패턴 선택
 // internal/handler/user_handler.go
 type UserHandler struct {
     userService service.UserService
-    logger      *zap.Logger
+    logger      *slog.Logger
 }
 
-func NewUserHandler(us service.UserService, logger *zap.Logger) *UserHandler {
+func NewUserHandler(us service.UserService, logger *slog.Logger) *UserHandler {
     return &UserHandler{
         userService: us,
         logger:      logger,
@@ -78,12 +78,26 @@ func (h *UserHandler) GetUser(c *gin.Context) {
             c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
             return
         }
-        h.logger.Error("failed to get user", zap.Error(err))
+        // 오류 문장에는 SQL·입력 값이 섞일 수 있어 타입 이름만 남긴다
+        h.logger.ErrorContext(c.Request.Context(), "get user failed", "user_id", id, "exception_type", exceptionType(err))
         c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
         return
     }
 
     c.JSON(http.StatusOK, user)
+}
+
+// exceptionType 은 fmt·errors 가 감싼 껍질을 벗긴 오류 타입이다. %w 로 감싼 오류의 %T 는 늘 *fmt.wrapError 다.
+// 원인 여럿을 남기려면 go-error-handling 의 exceptionTypes 를 쓴다.
+func exceptionType(err error) string {
+    for {
+        t := fmt.Sprintf("%T", err)
+        inner := errors.Unwrap(err)
+        if inner == nil || (!strings.HasPrefix(t, "*fmt.") && !strings.HasPrefix(t, "*errors.")) {
+            return t
+        }
+        err = inner
+    }
 }
 ```
 
@@ -91,10 +105,14 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 
 ```go
 // internal/handler/router.go
-func SetupRouter(h *UserHandler) *gin.Engine {
+func SetupRouter(h *UserHandler, logger *slog.Logger) *gin.Engine {
     r := gin.New()
-    r.Use(gin.Recovery())
-    r.Use(ginzap.Ginzap(logger, time.RFC3339, true))
+    // 요청 로그가 바깥이라 panic 으로 끝난 요청도 500 으로 남는다. gin.Recovery() 는 panic 문장을,
+    // 끊긴 연결이면 Cookie 가 든 요청 header 까지 stderr 에 쓰므로 writer 없이 타입만 남긴다
+    r.Use(LoggingMiddleware(logger), gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, rec any) {
+        logger.ErrorContext(c.Request.Context(), "handler panicked", "route", c.FullPath(), "exception_type", fmt.Sprintf("%T", rec))
+        c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+    }))
 
     api := r.Group("/api/v1")
     {
@@ -114,28 +132,46 @@ func SetupRouter(h *UserHandler) *gin.Engine {
 ## Middleware
 
 ```go
-func AuthMiddleware() gin.HandlerFunc {
+// ErrInvalidToken 은 verify 가 틀리거나 만료된 토큰에 돌려준다. 키 조회 장애 같은 다른 오류는 401 이 아니다
+var ErrInvalidToken = errors.New("auth: invalid token")
+
+func AuthMiddleware(verify func(ctx context.Context, token string) (int64, error)) gin.HandlerFunc {
     return func(c *gin.Context) {
-        token := c.GetHeader("Authorization")
-        if token == "" {
-            c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+        // scheme 은 대소문자를 가리지 않고, 뒤의 공백은 하나 이상일 수 있다 (RFC 9110 §11.1·§11.4)
+        scheme, token, ok := strings.Cut(c.GetHeader("Authorization"), " ")
+        token = strings.TrimLeft(token, " ")
+        if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+            unauthorized(c)
             return
         }
-        // validate token...
+        userID, err := verify(c.Request.Context(), token)
+        if errors.Is(err, ErrInvalidToken) {
+            unauthorized(c)
+            return
+        }
+        if err != nil { // 인증 실패가 아니라 장애다
+            c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "service unavailable"})
+            return
+        }
         c.Set("userID", userID)
         c.Next()
     }
 }
 
-func LoggingMiddleware(logger *zap.Logger) gin.HandlerFunc {
+func unauthorized(c *gin.Context) {
+    c.Header("WWW-Authenticate", "Bearer") // 401 응답은 challenge 를 보내야 한다 (RFC 9110)
+    c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+}
+
+func LoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
     return func(c *gin.Context) {
         start := time.Now()
         c.Next()
-        logger.Info("request",
-            zap.String("method", c.Request.Method),
-            zap.String("path", c.Request.URL.Path),
-            zap.Int("status", c.Writer.Status()),
-            zap.Duration("latency", time.Since(start)),
+        logger.InfoContext(c.Request.Context(), "request",
+            "method", c.Request.Method,
+            "route", c.FullPath(), // 원본 경로 대신 라우트 패턴: id·token 이 값으로 섞이지 않는다
+            "status", c.Writer.Status(),
+            "latency_ms", time.Since(start).Milliseconds(),
         )
     }
 }
@@ -153,7 +189,7 @@ type CreateUserRequest struct {
 func (h *UserHandler) CreateUser(c *gin.Context) {
     var req CreateUserRequest
     if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"}) // 검증 문장(필드 경로·입력 값)은 넣지 않는다
         return
     }
     // ...
@@ -174,11 +210,17 @@ c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 ```
 
+이 문서의 `gin.H{"error": …}` 는 짧게 보이려는 최소 형태다. 오류 응답 계약은 RFC 9457 `application/problem+json` 이다. handler 는 `_ = c.Error(err)` 후 return 하고, middleware 하나가 순서 있는 표로 problem 응답과 실패 로그를 만든다. 전체 코드(Gin v1.12.0 에서 실행 확인): [go-gin](https://github.com/ressKim-io/ress-claude-agents/blob/main/plugins/go/skills/go-gin/SKILL.md)
+
 ## Anti-patterns
 
 | Mistake | Correct | Why |
 |---------|---------|-----|
 | `c.Abort()` without response | `c.AbortWithStatusJSON()` | 클라이언트에 응답 필요 |
-| Using `c.Copy()` in goroutine | Context 데이터 미리 추출 | 원본 context는 요청 후 무효화 |
+| goroutine 에 `c` 를 그대로 넘김 | `c.Copy()` 또는 꺼낸 값 | handler 가 끝나면 Context 가 다음 요청에 재사용된다 |
+| `gin.H{"error": err.Error()}` | 고정 문구 | binding·driver 문구(필드 경로·SQL)가 그대로 나간다 |
+| `c.BindJSON`·`c.Bind` | `c.ShouldBindJSON` | 실패하면 400 과 header 를 먼저 써서, 뒤에 정한 status·Content-Type 이 무시된다 |
+| `gin.Default()`·`gin.Recovery()` | `gin.New()` + `CustomRecoveryWithWriter(nil, …)` | panic 문장·요청 header 를 text 로 stderr 에 쓴다 |
+| 서비스에 `c` 를 ctx 로 넘김 | `c.Request.Context()` | `ContextWithFallback` 이 꺼져 있으면 취소가 전달되지 않는다 |
 | `panic` for errors | Error response 반환 | Recovery 미들웨어 의존 금지 |
 | Business logic in handler | Service 계층으로 분리 | 핸들러는 HTTP만 처리 |
