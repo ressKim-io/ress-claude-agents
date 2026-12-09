@@ -322,7 +322,7 @@ X-RateLimit-Remaining: 95
 ## 참조 스킬
 
 - [error-catalog](../error-catalog/SKILL.md) — code·reason 체계, 경계의 순서 있는 분류 표 · [contract-first](../contract-first/SKILL.md) — OpenAPI 계약을 먼저 · [consumer-driven-contracts](../consumer-driven-contracts/SKILL.md) — 소비자 계약 테스트 · [grpc](../grpc/SKILL.md) — gRPC status 와 오류 모델 · [msa-api-gateway-patterns](../msa-api-gateway-patterns/SKILL.md) — 게이트웨이의 버저닝·인가
-- `/go:go-error-handling` — Go 경계 표와 problem body · `/go:go-gin` — Gin 오류 middleware · `/java:spring-patterns` — Spring `ProblemDetail` advice · `/observability:logging-application-convention` — request_id 를 담는 실패 로그
+- `/go:go-error-handling` — Go 경계 표와 problem body · `/go:go-gin` — Gin 오류 middleware · `/java:spring-patterns` — Spring 경계 표와 problem body · `/observability:logging-application-convention` — request_id 를 담는 실패 로그
 
 ---
 
